@@ -7,7 +7,6 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Microsoft.CodeAnalysis.CSharp.Syntax;
 using Microsoft.CodeAnalysis.Diagnostics;
-using Microsoft.CodeAnalysis.Operations;
 
 using Smart.CommandLine.Hosting.Generator.Models;
 
@@ -27,7 +26,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
     private const string RootCommandBuilderFullName = "Smart.CommandLine.Hosting.IRootCommandBuilder";
 
     private const string CommandAttributeFullName = "Smart.CommandLine.Hosting.CommandAttribute";
-    private const string FilterAttributeFullName = "Smart.CommandLine.Hosting.FilterAttribute";
+    private const string FilterAttributeFullName = "Smart.CommandLine.Hosting.FilterAttribute`1";
     private const string BaseOptionAttributeFullName = "Smart.CommandLine.Hosting.BaseOptionAttribute";
     private const string CommandHandlerFullName = "Smart.CommandLine.Hosting.ICommandHandler";
 
@@ -48,35 +47,22 @@ public sealed class CommandGenerator : IIncrementalGenerator
         context.RegisterSourceOutput(settingResultProvider, static (context, result) => context.ReportDiagnostics(result.Diagnostics));
         var settingProvider = settingResultProvider.Select(static (result, _) => result.Value);
 
-        // Find invocations
-        var invocationProvider = context.SyntaxProvider
+        // Find invocations and declarations
+        var targetProvider = context.SyntaxProvider
             .CreateSyntaxProvider(
-                predicate: static (node, _) => IsTargetInvocation(node),
-                transform: static (context, _) => GetInvocationModel(context))
+                predicate: static (node, _) => IsTargetInvocation(node) || IsTargetDeclaration(node),
+                transform: static (context, _) => GetTargetModel(context))
             .Where(static x => x is not null)
             .Collect();
 
-        context.RegisterSourceOutput(invocationProvider, static (context, invocations) =>
-            context.ReportDiagnostics(invocations.SelectMany(static x => x!.Diagnostics).Distinct()));
-
-        var combined = settingProvider.Combine(invocationProvider);
+        var combined = settingProvider.Combine(targetProvider);
 
         // Execute
         context.RegisterSourceOutput(combined, static (context, source) =>
         {
-            var (setting, invocations) = source;
+            var (setting, targets) = source;
 
-            if (!setting.Enable)
-            {
-                return;
-            }
-
-            if (invocations.IsEmpty)
-            {
-                return;
-            }
-
-            Execute(context, invocations!);
+            Execute(context, setting, targets!);
         });
     }
 
@@ -105,33 +91,79 @@ public sealed class CommandGenerator : IIncrementalGenerator
             return false;
         }
 
-        // Check method access (e.g., builder.AddCommand<T>(), builder.AddSubCommand<T>(), builder.UseHandler<T>())
-        if (invocation.Expression is not MemberAccessExpressionSyntax memberAccess)
-        {
-            return false;
-        }
-
-        // Check generic method
-        if (memberAccess.Name is not GenericNameSyntax genericName)
-        {
-            return false;
-        }
-
-        // Check method name
-        var methodName = genericName.Identifier.Text;
+        // Check generic method access (e.g., builder.AddCommand<T>(), builder.AddSubCommand<T>(), builder.UseHandler<T>())
+        var methodName = GetGenericName(invocation)?.Identifier.Text;
         return methodName is AddCommandMethodName or AddSubCommandMethodName or UseHandlerMethodName;
     }
 
-    private static InvocationModel? GetInvocationModel(GeneratorSyntaxContext context)
+    private static GenericNameSyntax? GetGenericName(InvocationExpressionSyntax invocation) =>
+        invocation.Expression switch
+        {
+            MemberAccessExpressionSyntax memberAccess => memberAccess.Name as GenericNameSyntax,
+            MemberBindingExpressionSyntax memberBinding => memberBinding.Name as GenericNameSyntax,
+            _ => null
+        };
+
+    private static bool IsTargetDeclaration(SyntaxNode node) =>
+        (node is ClassDeclarationSyntax or RecordDeclarationSyntax) && HasCommandAttribute((TypeDeclarationSyntax)node);
+
+    private static bool HasCommandAttribute(TypeDeclarationSyntax declaration)
     {
-        var invocation = (InvocationExpressionSyntax)context.Node;
-        if (context.SemanticModel.GetOperation(invocation) is not IInvocationOperation operation)
+        foreach (var list in declaration.AttributeLists)
+        {
+            foreach (var attribute in list.Attributes)
+            {
+                if (GetAttributeName(attribute) is "Command" or "CommandAttribute")
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
+    }
+
+    private static string? GetAttributeName(AttributeSyntax attribute) =>
+        attribute.Name switch
+        {
+            QualifiedNameSyntax qualified => qualified.Right.Identifier.Text,
+            AliasQualifiedNameSyntax alias => alias.Name.Identifier.Text,
+            SimpleNameSyntax simple => simple.Identifier.Text,
+            _ => null
+        };
+
+    private static TargetModel? GetTargetModel(GeneratorSyntaxContext context) =>
+        context.Node is InvocationExpressionSyntax invocation
+            ? GetInvocationModel(invocation, context.SemanticModel)
+            : GetDeclarationModel((TypeDeclarationSyntax)context.Node, context.SemanticModel);
+
+    private static TargetModel? GetDeclarationModel(TypeDeclarationSyntax declaration, SemanticModel semanticModel)
+    {
+        if ((semanticModel.GetDeclaredSymbol(declaration) is not { IsStatic: false, IsGenericType: false } type) ||
+            !IsReferable(type, semanticModel.Compilation.Assembly))
+        {
+            return null;
+        }
+
+        var command = ExtractCommandModel(type);
+        if (command is null)
+        {
+            return null;
+        }
+
+        var typeFullName = GetFullName(type);
+
+        return new TargetModel(typeFullName, IsAdded: false, ExtractCommandTypeModel(type, typeFullName, command, semanticModel));
+    }
+
+    private static TargetModel? GetInvocationModel(InvocationExpressionSyntax invocation, SemanticModel semanticModel)
+    {
+        if (semanticModel.GetSymbolInfo(invocation).Symbol is not IMethodSymbol method)
         {
             return null;
         }
 
         // Check method
-        var method = operation.TargetMethod;
         if (!method.IsGenericMethod ||
             (method.TypeArguments.Length != 1) ||
             ((method.Name != AddCommandMethodName) && (method.Name != AddSubCommandMethodName) && (method.Name != UseHandlerMethodName)))
@@ -140,96 +172,129 @@ public sealed class CommandGenerator : IIncrementalGenerator
         }
 
         // Check containing type
-        var containingTypeName = method.OriginalDefinition.ContainingType.ToDisplayString();
-        if ((containingTypeName != CommandBuilderFullName) &&
-            (containingTypeName != SubCommandBuilderFullName) &&
-            (containingTypeName != RootCommandBuilderFullName))
+        var isRoot = method.ContainingType.HasFullyQualifiedMetadataName(RootCommandBuilderFullName);
+        if (!isRoot &&
+            !method.ContainingType.HasFullyQualifiedMetadataName(CommandBuilderFullName) &&
+            !method.ContainingType.HasFullyQualifiedMetadataName(SubCommandBuilderFullName))
         {
             return null;
         }
 
         var typeArgument = method.TypeArguments[0];
-        var command = ExtractCommandModel(typeArgument);
-        if ((command is null) && (containingTypeName != RootCommandBuilderFullName))
+        if (ContainsType(typeArgument, static x => x is ITypeParameterSymbol))
         {
             return null;
         }
 
-        var typeFullName = typeArgument.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-
-        if (!IsReferable(typeArgument))
+        var command = ExtractCommandModel(typeArgument);
+        if ((command is null) && !isRoot)
         {
-            var location = invocation.Expression is MemberAccessExpressionSyntax { Name: GenericNameSyntax name } ? name.GetLocation() : invocation.GetLocation();
-            return new InvocationModel(
-                typeFullName,
-                false,
-                null,
-                EquatableArray<FilterModel>.Empty,
-                EquatableArray<OptionModel>.Empty,
-                new EquatableArray<DiagnosticInfo>([new DiagnosticInfo(Diagnostics.CommandNotReferable, location, typeArgument.ToDisplayString())]),
-                IsReferable: false);
+            return null;
         }
 
-        var isImplementsHandler = IsImplementsHandler(typeArgument);
-        var filters = ExtractFilterModels(typeArgument);
-        var diagnostics = new List<DiagnosticInfo>();
-        var options = ExtractOptionModels(typeArgument, context.SemanticModel, invocation.SpanStart, diagnostics);
+        var typeFullName = GetFullName(typeArgument);
+        var assembly = semanticModel.Compilation.Assembly;
 
-        return new InvocationModel(
+        if (!IsReferable(typeArgument, assembly))
+        {
+            return new TargetModel(
+                typeFullName,
+                IsAdded: true,
+                null,
+                new DiagnosticInfo(Diagnostics.CommandNotReferable, GetGenericName(invocation)!.GetLocation(), typeArgument.ToDisplayString()));
+        }
+
+        return new TargetModel(
             typeFullName,
-            isImplementsHandler,
+            IsAdded: true,
+            (command is not null) && HasTargetDeclaration(typeArgument, assembly) ? null : ExtractCommandTypeModel(typeArgument, typeFullName, command, semanticModel));
+    }
+
+    private static bool HasTargetDeclaration(ITypeSymbol type, IAssemblySymbol assembly) =>
+        (type is INamedTypeSymbol { IsGenericType: false }) &&
+        SymbolEqualityComparer.Default.Equals(type.ContainingAssembly, assembly) &&
+        type.DeclaringSyntaxReferences.Any(static x => IsTargetDeclaration(x.GetSyntax()));
+
+    private static CommandTypeModel ExtractCommandTypeModel(ITypeSymbol type, string typeFullName, CommandModel? command, SemanticModel semanticModel)
+    {
+        var diagnostics = new List<DiagnosticInfo>();
+        var hasErrorType = false;
+        var filters = ExtractFilterModels(type, semanticModel.Compilation.Assembly, diagnostics, ref hasErrorType);
+        var options = ExtractOptionModels(type, semanticModel, diagnostics, ref hasErrorType);
+
+        return new CommandTypeModel(
+            typeFullName,
+            IsImplementsHandler(type),
             command,
             filters,
             options,
-            new EquatableArray<DiagnosticInfo>(diagnostics));
+            new EquatableArray<DiagnosticInfo>(diagnostics),
+            hasErrorType);
     }
 
-    private static bool IsReferable(ITypeSymbol type)
+    private static string GetFullName(ITypeSymbol type) =>
+        type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+    private static bool IsReferable(ITypeSymbol type, IAssemblySymbol assembly) =>
+        !ContainsType(type, x => (x is INamedTypeSymbol named) && (named.IsFileLocal || !IsAccessible(named, assembly)));
+
+    private static bool IsAccessible(INamedTypeSymbol type, IAssemblySymbol assembly) =>
+        type.DeclaredAccessibility switch
+        {
+            Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal => false,
+            Accessibility.Internal or Accessibility.ProtectedOrInternal => type.ContainingAssembly.GivesAccessTo(assembly),
+            _ => true
+        };
+
+    private static bool HasErrorType(ITypeSymbol type) =>
+        ContainsType(type, static x => x.TypeKind == TypeKind.Error);
+
+    private static bool ContainsType(ITypeSymbol type, Func<ITypeSymbol, bool> predicate)
     {
-        if (type is INamedTypeSymbol { IsFileLocal: true })
+        if (predicate(type))
+        {
+            return true;
+        }
+
+        if (type is IArrayTypeSymbol array)
+        {
+            return ContainsType(array.ElementType, predicate);
+        }
+
+        if (type is not INamedTypeSymbol named)
         {
             return false;
         }
 
-        for (var current = type; current is not null; current = current.ContainingType)
+        foreach (var argument in named.TypeArguments)
         {
-            if (current.DeclaredAccessibility is Accessibility.Private or Accessibility.Protected or Accessibility.ProtectedAndInternal)
+            if (ContainsType(argument, predicate))
             {
-                return false;
+                return true;
             }
         }
 
-        return true;
+        return (named.ContainingType is not null) && ContainsType(named.ContainingType, predicate);
     }
 
     private static bool IsImplementsHandler(ITypeSymbol typeSymbol)
     {
-        return typeSymbol.AllInterfaces.Any(static x => x.ToDisplayString() == CommandHandlerFullName);
+        return typeSymbol.AllInterfaces.Any(static x => x.HasFullyQualifiedMetadataName(CommandHandlerFullName));
     }
 
-    private static EquatableArray<FilterModel> ExtractFilterModels(ITypeSymbol typeSymbol)
+    private static EquatableArray<FilterModel> ExtractFilterModels(ITypeSymbol typeSymbol, IAssemblySymbol assembly, List<DiagnosticInfo> diagnostics, ref bool hasErrorType)
     {
         var filters = new List<FilterModel>();
 
         var currentType = typeSymbol;
         while ((currentType is not null) && (currentType.SpecialType != SpecialType.System_Object))
         {
+            hasErrorType |= currentType.TypeKind == TypeKind.Error;
+
             foreach (var attribute in currentType.GetAttributes())
             {
-                if (attribute.AttributeClass is null)
-                {
-                    continue;
-                }
-
                 // Check FilterAttribute<TFilter>
-                if (!attribute.AttributeClass.IsGenericType)
-                {
-                    continue;
-                }
-
-                var unboundGenericType = attribute.AttributeClass.OriginalDefinition;
-                var fullName = $"{unboundGenericType.ContainingNamespace.ToDisplayString()}.{unboundGenericType.Name}";
-                if (fullName != FilterAttributeFullName)
+                if ((attribute.AttributeClass is null) || !attribute.AttributeClass.HasFullyQualifiedMetadataName(FilterAttributeFullName))
                 {
                     continue;
                 }
@@ -246,10 +311,16 @@ public sealed class CommandGenerator : IIncrementalGenerator
                 }
 
                 // Get TFilter type (from generic argument)
-                if (attribute.AttributeClass.TypeArguments.Length > 0)
+                var filterType = attribute.AttributeClass.TypeArguments[0];
+                hasErrorType |= HasErrorType(filterType);
+                if (IsReferable(filterType, assembly))
                 {
-                    var filterType = attribute.AttributeClass.TypeArguments[0].ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-                    filters.Add(new FilterModel(filterType, order));
+                    filters.Add(new FilterModel(GetFullName(filterType), order));
+                }
+                else
+                {
+                    var location = attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation() ?? typeSymbol.Locations.FirstOrDefault();
+                    diagnostics.Add(new DiagnosticInfo(Diagnostics.FilterNotReferable, location, filterType.ToDisplayString()));
                 }
             }
 
@@ -262,7 +333,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
     private static CommandModel? ExtractCommandModel(ITypeSymbol typeSymbol)
     {
         var attribute = typeSymbol.GetAttributes()
-            .FirstOrDefault(static x => x.AttributeClass?.ToDisplayString() == CommandAttributeFullName);
+            .FirstOrDefault(static x => x.AttributeClass.HasFullyQualifiedMetadataName(CommandAttributeFullName));
         if (attribute is null)
         {
             return null;
@@ -278,7 +349,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
         return new CommandModel(name, description);
     }
 
-    private static EquatableArray<OptionModel> ExtractOptionModels(ITypeSymbol typeSymbol, SemanticModel semanticModel, int position, List<DiagnosticInfo> diagnostics)
+    private static EquatableArray<OptionModel> ExtractOptionModels(ITypeSymbol typeSymbol, SemanticModel semanticModel, List<DiagnosticInfo> diagnostics, ref bool hasErrorType)
     {
         var options = new List<OptionModel>();
         var declarations = new List<(string Property, Location? Location)>();
@@ -316,7 +387,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
                     var baseType = attribute.AttributeClass;
                     while (baseType is not null)
                     {
-                        if (baseType.ToDisplayString() == BaseOptionAttributeFullName)
+                        if (baseType.HasFullyQualifiedMetadataName(BaseOptionAttributeFullName))
                         {
                             break;
                         }
@@ -337,6 +408,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
 
                     // Get property type
                     var propertyType = property.Type.ToDisplayString(SymbolDisplayFormats.FullyQualifiedNullable);
+                    hasErrorType |= HasErrorType(property.Type);
 
                     // Extract option information
                     var order = int.MaxValue;
@@ -383,7 +455,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
                                 required = namedArg.Value.Value is true;
                                 break;
                             case DefaultValuePropertyName:
-                                if (namedArg.Value.TryToCSharpExpression(property.Type, semanticModel, position, out var expression))
+                                if (namedArg.Value.TryToCSharpExpression(property.Type, semanticModel, semanticModel.SyntaxTree.Length, out var expression))
                                 {
                                     defaultValue = expression;
                                 }
@@ -524,9 +596,13 @@ public sealed class CommandGenerator : IIncrementalGenerator
     // Generator
     // ------------------------------------------------------------
 
-    private static void Execute(SourceProductionContext context, ImmutableArray<InvocationModel> invocations)
+    private static void Execute(SourceProductionContext context, SettingModel setting, ImmutableArray<TargetModel> targets)
     {
-        if (invocations.IsEmpty)
+        var (added, declared) = SelectCommands(targets);
+
+        context.ReportDiagnostics(SelectDiagnostics(targets, added, setting.Enable));
+
+        if (!setting.Enable || ((added.Count == 0) && (declared.Count == 0)))
         {
             return;
         }
@@ -536,10 +612,13 @@ public sealed class CommandGenerator : IIncrementalGenerator
 
         builder.AutoGenerated();
         builder.EnableNullable();
-        builder.Disable("CS0612, CS0618");
         builder.NewLine();
 
         // class
+        builder
+            .Indent()
+            .Append("[global::System.Obsolete]")
+            .NewLine();
         builder
             .Indent()
             .Append("file static class CommandInitializer")
@@ -551,41 +630,112 @@ public sealed class CommandGenerator : IIncrementalGenerator
             .Indent()
             .Append("[global::System.Runtime.CompilerServices.ModuleInitializer]")
             .NewLine();
-        builder
-            .Indent()
-            .Append("public static void Initialize()")
-            .NewLine();
-        builder.BeginScope();
+        BeginMethod(builder, "public static void Initialize()");
 
-        // Generate metadata registration for each invocation
-        var registeredTypes = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var invocation in invocations)
+        GenerateRegistrations(builder, added);
+
+        if (declared.Count > 0)
         {
-            if (!invocation.IsReferable || !registeredTypes.Add(invocation.TypeFullName))
+            builder
+                .Indent()
+                .Append("if (!global::Smart.CommandLine.Hosting.CommandMetadataProvider.IsReflectionSupported)")
+                .NewLine();
+            builder.BeginScope();
+            builder
+                .Indent()
+                .Append("InitializeDeclared();")
+                .NewLine();
+            builder.EndScope();
+        }
+
+        builder.EndScope();
+
+        if (declared.Count > 0)
+        {
+            builder.NewLine();
+            BeginMethod(builder, "private static void InitializeDeclared()");
+
+            GenerateRegistrations(builder, declared);
+
+            builder.EndScope();
+        }
+
+        builder.EndScope();
+
+        // Add source
+        context.AddSource("CommandInitializer.g.cs", builder);
+    }
+
+    private static (List<CommandTypeModel> Added, List<CommandTypeModel> Declared) SelectCommands(ImmutableArray<TargetModel> targets)
+    {
+        var addedTypes = new HashSet<string>(targets.Where(static x => x.IsAdded).Select(static x => x.TypeFullName), StringComparer.Ordinal);
+        var selectedTypes = new HashSet<string>(StringComparer.Ordinal);
+        var added = new List<CommandTypeModel>();
+        var declared = new List<CommandTypeModel>();
+        foreach (var target in targets)
+        {
+            if ((target.Command is null) || !selectedTypes.Add(target.TypeFullName))
             {
                 continue;
             }
 
+            if (addedTypes.Contains(target.TypeFullName))
+            {
+                added.Add(target.Command);
+            }
+            else if ((target.Command.Diagnostics.Count == 0) && !target.Command.HasErrorType)
+            {
+                declared.Add(target.Command);
+            }
+        }
+
+        return (added, declared);
+    }
+
+    private static IEnumerable<DiagnosticInfo> SelectDiagnostics(ImmutableArray<TargetModel> targets, IEnumerable<CommandTypeModel> added, bool enable) =>
+        targets
+            .Where(static x => x.Diagnostic is not null)
+            .Select(static x => x.Diagnostic!)
+            .Concat(added.SelectMany(static x => x.Diagnostics).Where(x => enable || !x.Descriptor.Equals(Diagnostics.FilterNotReferable)))
+            .Distinct();
+
+    private static void BeginMethod(SourceBuilder builder, string signature)
+    {
+        builder
+            .Indent()
+            .Append("[global::System.Diagnostics.CodeAnalysis.Experimental(\"SCL9999\")]")
+            .NewLine();
+        builder
+            .Indent()
+            .Append(signature)
+            .NewLine();
+        builder.BeginScope();
+    }
+
+    private static void GenerateRegistrations(SourceBuilder builder, List<CommandTypeModel> commands)
+    {
+        foreach (var command in commands)
+        {
             builder
                 .Indent()
                 .Append("// ")
-                .Append(invocation.TypeFullName)
+                .Append(command.TypeFullName)
                 .NewLine();
 
             // AddCommandModel
-            if (invocation.CommandInfo is not null)
+            if (command.CommandInfo is not null)
             {
                 builder
                     .Indent()
                     .Append("global::Smart.CommandLine.Hosting.CommandMetadataProvider.AddCommandMetadata<")
-                    .Append(invocation.TypeFullName)
+                    .Append(command.TypeFullName)
                     .Append(">(");
-                builder.Append(ToStringLiteral(invocation.CommandInfo.Name));
-                if (!String.IsNullOrEmpty(invocation.CommandInfo.Description))
+                builder.Append(ToStringLiteral(command.CommandInfo.Name));
+                if (!String.IsNullOrEmpty(command.CommandInfo.Description))
                 {
                     builder
                         .Append(", ")
-                        .Append(ToStringLiteral(invocation.CommandInfo.Description!));
+                        .Append(ToStringLiteral(command.CommandInfo.Description!));
                 }
                 builder
                     .Append(");")
@@ -593,12 +743,12 @@ public sealed class CommandGenerator : IIncrementalGenerator
             }
 
             // AddFilterDescriptor
-            foreach (var filter in invocation.Filters)
+            foreach (var filter in command.Filters)
             {
                 builder
                     .Indent()
                     .Append("global::Smart.CommandLine.Hosting.CommandMetadataProvider.AddFilterDescriptor<")
-                    .Append(invocation.TypeFullName)
+                    .Append(command.TypeFullName)
                     .Append(", ")
                     .Append(filter.FilterType)
                     .Append(">(")
@@ -608,25 +758,18 @@ public sealed class CommandGenerator : IIncrementalGenerator
             }
 
             // AddActionBuilder
-            if (invocation.ImplementsHandler)
+            if (command.ImplementsHandler)
             {
-                GenerateActionBuilder(builder, invocation);
+                GenerateActionBuilder(builder, command);
             }
 
             builder.NewLine();
         }
-
-        builder.EndScope();
-
-        builder.EndScope();
-
-        // Add source
-        context.AddSource("CommandInitializer.g.cs", builder);
     }
 
-    private static void GenerateActionBuilder(SourceBuilder builder, InvocationModel invocation)
+    private static void GenerateActionBuilder(SourceBuilder builder, CommandTypeModel command)
     {
-        var options = invocation.Options;
+        var options = command.Options;
         var sortedOptions = options.Count > 0
             ? options.OrderBy(static x => x.Order).ThenBy(static x => x.HierarchyLevel).ThenBy(static x => x.PropertyIndex).ToList()
             : [];
@@ -634,7 +777,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
         builder
             .Indent()
             .Append("global::Smart.CommandLine.Hosting.CommandMetadataProvider.AddActionBuilder<")
-            .Append(invocation.TypeFullName)
+            .Append(command.TypeFullName)
             .Append(">(static context =>")
             .NewLine();
         builder
@@ -753,7 +896,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
             builder
                 .Indent()
                 .Append("var target = (")
-                .Append(invocation.TypeFullName)
+                .Append(command.TypeFullName)
                 .Append(")commandContext.Command;")
                 .NewLine();
 

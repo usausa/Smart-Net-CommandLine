@@ -254,6 +254,39 @@ public class OptionDeclarationTests
     }
 
     [Fact]
+    public void Scl0003DefaultValueOfTypeThatCannotBeReferredToEmitsDiagnostic()
+    {
+        // Arrange
+        const string source =
+            """
+            using System.Threading.Tasks;
+            using Smart.CommandLine.Hosting;
+
+            namespace TestApp;
+
+            [Command("foo", "Foo command")]
+            public sealed class FooCommand : ICommandHandler
+            {
+                [Option<object>("--level", DefaultValue = Level.High)]
+                public object Value { get; set; } = default!;
+
+                public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+
+                private enum Level
+                {
+                    High
+                }
+            }
+            """ + Program;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIds(source);
+
+        // Assert
+        Assert.Equal(["SCL0003"], problems);
+    }
+
+    [Fact]
     public void Scl0005DuplicateNameAndAliasEmitsDiagnosticsOnLaterOption()
     {
         // Arrange
@@ -515,6 +548,41 @@ public class OptionDeclarationTests
             #pragma warning restore CS0612
             }
             """;
+
+        // Act
+        var problems = GeneratorTestHelper.GetProblemIds(source);
+
+        // Assert
+        Assert.Empty(problems);
+    }
+
+    [Theory]
+    [InlineData("[Experimental(\"EXP0001\")]", "")]
+    [InlineData("", "[Obsolete(\"Use other\", true)]")]
+    [InlineData("", "[Experimental(\"EXP0001\")]")]
+    public void ObsoleteOrExperimentalTargetCompiles(string commandAttribute, string optionAttribute)
+    {
+        // Arrange
+        var source = $$"""
+            #pragma warning disable EXP0001
+            using System;
+            using System.Diagnostics.CodeAnalysis;
+            using System.Threading.Tasks;
+            using Smart.CommandLine.Hosting;
+
+            namespace TestApp;
+
+            {{commandAttribute}}
+            [Command("foo", "Foo command")]
+            public sealed class FooCommand : ICommandHandler
+            {
+                {{optionAttribute}}
+                [Option<string>("--name")]
+                public string Name { get; set; } = string.Empty;
+
+                public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+            }
+            """ + Program;
 
         // Act
         var problems = GeneratorTestHelper.GetProblemIds(source);

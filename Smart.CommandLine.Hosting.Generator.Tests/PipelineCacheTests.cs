@@ -71,6 +71,23 @@ public sealed class PipelineCacheTests
         Assert.DoesNotContain(result.OutputReasons, static x => x.IsChanged());
     }
 
+    [Theory]
+    [InlineData("AddCommand<FooCommand>()")]
+    [InlineData("ToString()")]
+    public void BodyEditKeepsModelCached(string call)
+    {
+        // Arrange
+        var source = Source.Replace("AddCommand<FooCommand>()", call, StringComparison.Ordinal);
+
+        // Act
+        var result = GeneratorTestHelper.RunIncrementalEdit(source, source.Replace("_ = builder.Build();", "builder.Build();", StringComparison.Ordinal));
+
+        // Assert
+        Assert.Contains("FooCommand", result.FirstGeneratedText, StringComparison.Ordinal);
+        Assert.NotEmpty(result.OutputReasons);
+        Assert.DoesNotContain(result.OutputReasons, static x => x.IsChanged());
+    }
+
     [Fact]
     public void TargetEditRebuildsModel()
     {

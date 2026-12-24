@@ -7,15 +7,14 @@ internal sealed class FilterCollection
 {
     internal List<FilterDescriptor>? Descriptors { get; set; }
 
-    public void Add<TFilter>(int order = 0)
+    public void Add<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TFilter>(int order = 0)
         where TFilter : ICommandFilter
     {
         Descriptors ??= [];
         Descriptors.Add(new FilterDescriptor(typeof(TFilter), order));
     }
 
-    [RequiresUnreferencedCode("Type-based filter registration may not be preserved by the trimmer. Use Add<TFilter>() instead.")]
-    public void Add(Type filterType, int order = 0)
+    public void Add([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type filterType, int order = 0)
     {
         if (!typeof(ICommandFilter).IsAssignableFrom(filterType))
         {

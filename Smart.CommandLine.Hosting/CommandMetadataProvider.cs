@@ -6,9 +6,19 @@ using System.CommandLine.Parsing;
 using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 
 public static class CommandMetadataProvider
 {
+    //--------------------------------------------------------------------------------
+    // Feature
+    //--------------------------------------------------------------------------------
+
+    [EditorBrowsable(EditorBrowsableState.Never)]
+    [FeatureGuard(typeof(RequiresUnreferencedCodeAttribute))]
+    [FeatureGuard(typeof(RequiresDynamicCodeAttribute))]
+    public static bool IsReflectionSupported { get; } = RuntimeFeature.IsDynamicCodeSupported;
+
     //--------------------------------------------------------------------------------
     // Command info
     //--------------------------------------------------------------------------------
@@ -22,7 +32,6 @@ public static class CommandMetadataProvider
         CommandMetadata[commandType] = (name, description);
     }
 
-    [RequiresUnreferencedCode("Reflection fallback is used when Source Generator is not applied. Use Source Generator to avoid this.")]
     internal static (string Name, string? Description) ResolveCommandMetadata(Type type)
     {
         if (CommandMetadata.TryGetValue(type, out var data))
@@ -33,7 +42,7 @@ public static class CommandMetadataProvider
         var attribute = type.GetCustomAttribute<CommandAttribute>();
         if (attribute is null)
         {
-            throw new InvalidOperationException($"Type must be annotated with the [Command] attribute to be used as a command. type=['{type.FullName}]");
+            throw new InvalidOperationException($"Type must be annotated with the [Command] attribute to be used as a command. type=['{type.FullName}']");
         }
 
         return (attribute.Name, attribute.Description);
@@ -43,25 +52,34 @@ public static class CommandMetadataProvider
     // Filter descriptors
     //--------------------------------------------------------------------------------
 
-    private static readonly ConcurrentDictionary<Type, List<FilterDescriptor>> FilterDescriptors = new();
+    private static readonly ConcurrentDictionary<Type, IReadOnlyList<FilterDescriptor>> FilterDescriptors = new();
 
     [EditorBrowsable(EditorBrowsableState.Never)]
-    public static void AddFilterDescriptor<TTarget, TFilter>(int order)
+    public static void AddFilterDescriptor<TTarget, [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TFilter>(int order)
         where TFilter : class, ICommandFilter
     {
-        var descriptors = FilterDescriptors.GetOrAdd(typeof(TTarget), static _ => []);
-        lock (descriptors)
+        if (ActionBuilders.ContainsKey(typeof(TTarget)))
         {
-            descriptors.Add(new FilterDescriptor(typeof(TFilter), order));
+            return;
+        }
+
+        if (FilterDescriptors.GetOrAdd(typeof(TTarget), static _ => new List<FilterDescriptor>()) is List<FilterDescriptor> descriptors)
+        {
+            lock (descriptors)
+            {
+                descriptors.Add(new FilterDescriptor(typeof(TFilter), order));
+            }
         }
     }
 
-    [RequiresUnreferencedCode("Reflection fallback is used when Source Generator is not applied. Use Source Generator to avoid this.")]
     internal static IReadOnlyList<FilterDescriptor> GetFilterDescriptors(Type type) =>
-        FilterDescriptors.GetOrAdd(type, BuildFilterDescriptors);
+        FilterDescriptors.GetOrAdd(type, ResolveFilterDescriptors);
+
+    private static IReadOnlyList<FilterDescriptor> ResolveFilterDescriptors(Type type) =>
+        IsReflectionSupported ? BuildFilterDescriptors(type) : [];
 
     [RequiresUnreferencedCode("Reflection fallback is used when Source Generator is not applied. Use Source Generator to avoid this.")]
-    private static List<FilterDescriptor> BuildFilterDescriptors(Type type)
+    private static FilterDescriptor[] BuildFilterDescriptors(Type type)
     {
         var descriptors = new List<FilterDescriptor>();
         foreach (var attribute in type.GetCustomAttributes(true))
@@ -75,7 +93,7 @@ public static class CommandMetadataProvider
             }
         }
 
-        return descriptors;
+        return [.. descriptors];
     }
 
     //--------------------------------------------------------------------------------
@@ -91,8 +109,6 @@ public static class CommandMetadataProvider
         ActionBuilders[commandType] = builder;
     }
 
-    [RequiresUnreferencedCode("Reflection fallback is used when Source Generator is not applied. Use Source Generator to avoid this.")]
-    [RequiresDynamicCode("Reflection fallback uses MakeGenericType/MakeGenericMethod. Use Source Generator to avoid this.")]
     internal static Action<CommandActionBuilderContext> ResolveActionBuilder(Type type)
     {
         if (ActionBuilders.TryGetValue(type, out var builder))
@@ -100,15 +116,20 @@ public static class CommandMetadataProvider
             return builder;
         }
 
+        if (!IsReflectionSupported)
+        {
+            throw new InvalidOperationException($"Command handler must be registered by the source generator in trimmed or Native AOT applications. type=['{type.FullName}']");
+        }
+
         // Reflection fallback
-        return CreateReflectionBasedDelegate(type);
+        return CreateReflectionBasedDelegate();
     }
 
     [RequiresUnreferencedCode("Reflection fallback uses GetCustomAttribute, GetProperties, Activator.CreateInstance, etc. Use Source Generator to avoid this.")]
     [RequiresDynamicCode("Reflection fallback uses MakeGenericType/MakeGenericMethod. Use Source Generator to avoid this.")]
-    private static Action<CommandActionBuilderContext> CreateReflectionBasedDelegate(Type type)
+    private static Action<CommandActionBuilderContext> CreateReflectionBasedDelegate()
     {
-        return context =>
+        return static context =>
         {
             // Resolve the generic ParseResult.GetValue<T>(Option<T>) definition once per command type.
             var getValueDefinition = ResolveParseResultGetValueMethod();
@@ -116,7 +137,7 @@ public static class CommandMetadataProvider
             var propertyArguments = new List<(PropertyInfo Property, Option Option, MethodInfo GetValue)>();
 
             // Add option
-            foreach (var (property, attribute) in EnumerableTargetProperties(type))
+            foreach (var (property, attribute) in EnumerableTargetProperties(context.CommandType))
             {
                 // Create option
                 var optionType = typeof(Option<>).MakeGenericType(property.PropertyType);

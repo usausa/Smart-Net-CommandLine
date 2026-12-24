@@ -99,6 +99,7 @@ public sealed class MessageCommand : ICommandHandler
 ```
 
 - Option names and aliases must not conflict in a command, including the help and version options. A conflict in a command type is a build error (SCL0005), and other conflicts make `Build()` throw `InvalidOperationException`.
+- In trimmed or Native AOT applications, handler types must be registered by the source generator, and `Build()` throws `InvalidOperationException` for a type that is not. The generator registers types with the `[Command]` attribute that are not generic and are visible in the assembly, and types passed directly to `AddCommand<T>()`, `AddSubCommand<T>()` or `UseHandler<T>()`.
 
 ### Filter
 

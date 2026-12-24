@@ -1,7 +1,5 @@
 namespace Smart.CommandLine.Hosting;
 
-using System.Diagnostics.CodeAnalysis;
-
 using Microsoft.Extensions.DependencyInjection;
 
 internal sealed class FilterPipeline
@@ -34,24 +32,27 @@ internal sealed class FilterPipeline
         return pipeline(context);
     }
 
-    [RequiresUnreferencedCode("Uses reflection fallback for filter descriptors when Source Generator is not applied.")]
     public static FilterDescriptor[] BuildDescriptors(FilterCollection globalFilters, Type commandType)
     {
         var commandDescriptors = CommandMetadataProvider.GetFilterDescriptors(commandType);
         var globalDescriptors = globalFilters.Descriptors;
 
         var globalCount = globalDescriptors?.Count ?? 0;
-        if ((globalCount == 0) && (commandDescriptors.Count == 0))
+        var commandCount = commandDescriptors.Count;
+        if ((globalCount == 0) && (commandCount == 0))
         {
             return [];
         }
 
-        var merged = new List<FilterDescriptor>(globalCount + commandDescriptors.Count);
+        var merged = new List<FilterDescriptor>(globalCount + commandCount);
         if (globalDescriptors is not null)
         {
             merged.AddRange(globalDescriptors);
         }
-        merged.AddRange(commandDescriptors);
+        if (commandCount > 0)
+        {
+            merged.AddRange(commandDescriptors);
+        }
 
         // Stable sort by order (global filters keep priority over command filters on equal order).
         return merged.OrderBy(static x => x.Order).ToArray();

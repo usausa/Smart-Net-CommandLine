@@ -2,11 +2,11 @@ namespace Smart.CommandLine.Hosting.Generator.Models;
 
 using SourceGenerateHelper;
 
-internal sealed record InvocationModel(
+internal sealed record CommandTypeModel(
     string TypeFullName,
     bool ImplementsHandler,
     CommandModel? CommandInfo,
     EquatableArray<FilterModel> Filters,
     EquatableArray<OptionModel> Options,
-    EquatableArray<DiagnosticInfo> Diagnostics = default,
-    bool IsReferable = true);
+    EquatableArray<DiagnosticInfo> Diagnostics,
+    bool HasErrorType);

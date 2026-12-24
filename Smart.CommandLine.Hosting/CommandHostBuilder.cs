@@ -97,8 +97,6 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
         return this;
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Source Generator populates metadata via ModuleInitializer before Build() is called. Reflection fallback is never reached.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Source Generator populates metadata via ModuleInitializer before Build() is called. Reflection fallback is never reached.")]
     public ICommandHost Build()
     {
         // Execute command configuration
@@ -116,29 +114,18 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
         {
             foreach (var filterDescriptor in globalFilters.Descriptors)
             {
-                filterTypes.Add(filterDescriptor.FilterType);
+                AddFilter(filterDescriptor);
             }
         }
 
         if (rootDescriptor is not null)
         {
-            foreach (var filterDescriptor in CommandMetadataProvider.GetFilterDescriptors(rootDescriptor.CommandType))
-            {
-                filterTypes.Add(filterDescriptor.FilterType);
-            }
+            AddFilters(CommandMetadataProvider.GetFilterDescriptors(rootDescriptor.CommandType));
         }
 
         foreach (var commandDescriptor in commandDescriptors)
         {
-            foreach (var filterDescriptor in CommandMetadataProvider.GetFilterDescriptors(commandDescriptor.CommandType))
-            {
-                filterTypes.Add(filterDescriptor.FilterType);
-            }
-        }
-
-        foreach (var filterType in filterTypes)
-        {
-            services.TryAddTransient(filterType);
+            AddCommandFilters(commandDescriptor);
         }
 
         // Service provider
@@ -167,10 +154,35 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
         ValidateOptionAliases(rootCommand, rootCommand.Name, []);
 
         return new CommandHostImplement(args, rootCommand, serviceProvider, configuration, environment);
+
+        void AddCommandFilters(CommandDescriptor descriptor)
+        {
+            AddFilters(CommandMetadataProvider.GetFilterDescriptors(descriptor.CommandType));
+
+            foreach (var subDescriptor in descriptor.SubCommands)
+            {
+                AddCommandFilters(subDescriptor);
+            }
+        }
+
+        void AddFilters(IReadOnlyList<FilterDescriptor> descriptors)
+        {
+            var count = descriptors.Count;
+            for (var i = 0; i < count; i++)
+            {
+                AddFilter(descriptors[i]);
+            }
+        }
+
+        void AddFilter(FilterDescriptor descriptor)
+        {
+            if (filterTypes.Add(descriptor.FilterType))
+            {
+                services.TryAddTransient(descriptor.FilterType);
+            }
+        }
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Source Generator populates metadata via ModuleInitializer before Build() is called. Reflection fallback is never reached.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Source Generator populates metadata via ModuleInitializer before Build() is called. Reflection fallback is never reached.")]
     private static Command CreateCommand(IServiceProvider serviceProvider, FilterCollection globalFilters, CommandDescriptor descriptor)
     {
         // Create command
@@ -193,8 +205,6 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
         return command;
     }
 
-    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Source Generator populates metadata via ModuleInitializer before Build() is called. Reflection fallback is never reached.")]
-    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Source Generator populates metadata via ModuleInitializer before Build() is called. Reflection fallback is never reached.")]
     private static void SetupCommandHandler(IServiceProvider serviceProvider, FilterCollection globalFilters, Command command, CommandDescriptor descriptor)
     {
         // Build command
@@ -336,7 +346,7 @@ internal sealed class CommandBuilder : ICommandBuilder
         return this;
     }
 
-    public ICommandBuilder AddCommand<TCommand>(Action<ISubCommandBuilder>? configure = null)
+    public ICommandBuilder AddCommand<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(Action<ISubCommandBuilder>? configure = null)
         where TCommand : class
     {
         if (typeof(ICommandHandler).IsAssignableFrom(typeof(TCommand)))
@@ -357,7 +367,7 @@ internal sealed class CommandBuilder : ICommandBuilder
         return this;
     }
 
-    public ICommandBuilder AddGlobalFilter<TFilter>(int order = 0)
+    public ICommandBuilder AddGlobalFilter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TFilter>(int order = 0)
         where TFilter : class, ICommandFilter
     {
         globalFilters.Add<TFilter>(order);
@@ -365,7 +375,7 @@ internal sealed class CommandBuilder : ICommandBuilder
         return this;
     }
 
-    public ICommandBuilder AddGlobalFilter(Type filterType, int order = 0)
+    public ICommandBuilder AddGlobalFilter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type filterType, int order = 0)
     {
         globalFilters.Add(filterType, order);
         services.TryAddTransient(filterType);
@@ -430,7 +440,7 @@ internal sealed class RootCommandBuilder : IRootCommandBuilder
         return this;
     }
 
-    public IRootCommandBuilder UseHandler<THandler>()
+    public IRootCommandBuilder UseHandler<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] THandler>()
         where THandler : class, ICommandHandler
     {
         services.TryAddTransient<THandler>();
@@ -486,7 +496,7 @@ internal sealed class SubCommandBuilder : ISubCommandBuilder
         this.services = services;
     }
 
-    public ISubCommandBuilder AddSubCommand<TCommand>(Action<ISubCommandBuilder>? configure = null)
+    public ISubCommandBuilder AddSubCommand<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TCommand>(Action<ISubCommandBuilder>? configure = null)
         where TCommand : class
     {
         if (typeof(ICommandHandler).IsAssignableFrom(typeof(TCommand)))

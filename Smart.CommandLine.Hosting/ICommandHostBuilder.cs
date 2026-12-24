@@ -38,7 +38,7 @@ public interface ICommandBuilder
     ICommandBuilder AddGlobalFilter<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] TFilter>(int order = 0)
         where TFilter : class, ICommandFilter;
 
-    ICommandBuilder AddGlobalFilter(Type filterType, int order = 0);
+    ICommandBuilder AddGlobalFilter([DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicConstructors)] Type filterType, int order = 0);
 }
 
 public interface IRootCommandBuilder

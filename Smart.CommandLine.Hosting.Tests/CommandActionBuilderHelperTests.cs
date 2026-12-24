@@ -794,5 +794,6 @@ public sealed class CommandMetadataProviderTests
         var exception = Assert.Throws<InvalidOperationException>(
             static () => { _ = CommandMetadataProvider.ResolveCommandMetadata(typeof(NonICommandType)); });
         Assert.Contains("[Command]", exception.Message, StringComparison.Ordinal);
+        Assert.EndsWith($"type=['{typeof(NonICommandType).FullName}']", exception.Message, StringComparison.Ordinal);
     }
 }
