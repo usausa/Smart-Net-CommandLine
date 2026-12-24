@@ -7,6 +7,4 @@ internal sealed record CommandTypeModel(
     bool ImplementsHandler,
     CommandModel? CommandInfo,
     EquatableArray<FilterModel> Filters,
-    EquatableArray<OptionModel> Options,
-    EquatableArray<DiagnosticInfo> Diagnostics,
-    bool HasErrorType);
+    EquatableArray<OptionModel> Options);

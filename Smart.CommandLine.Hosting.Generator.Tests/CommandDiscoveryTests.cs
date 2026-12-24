@@ -1,7 +1,5 @@
 namespace Smart.CommandLine.Hosting.Generator.Tests;
 
-using Microsoft.CodeAnalysis;
-
 public class CommandDiscoveryTests
 {
     private const string Header =
@@ -78,6 +76,15 @@ public class CommandDiscoveryTests
         public static class Registry
         {
             public static void Configure(ICommandBuilder commands) => commands.ToString();
+        }
+        """;
+
+    private const string GeneratedType =
+        """
+
+        public class GeneratedType : global::Smart.CommandLine.Hosting.ICommandFilter
+        {
+            public global::System.Threading.Tasks.ValueTask ExecuteAsync(global::Smart.CommandLine.Hosting.CommandContext context, global::Smart.CommandLine.Hosting.CommandDelegate next) => next(context);
         }
         """;
 
@@ -237,6 +244,31 @@ public class CommandDiscoveryTests
 
         // Assert
         Assert.Empty(result.Problems);
+        Assert.Null(result.GeneratedSource);
+    }
+
+    [Theory]
+    [InlineData("commands.ConfigureRootCommand(static root => root.UseHandler<>())")]
+    [InlineData("commands.AddCommand<GenericCommand<int, >>()")]
+    public void CommandWithoutTypeNameIsIgnored(string call)
+    {
+        // Arrange
+        var source = Header + $$"""
+
+            [Command("generic")]
+            public sealed class GenericCommand<T1, T2> : CommandBase;
+
+            public static class Registry
+            {
+                public static void Configure(ICommandBuilder commands) => {{call}};
+            }
+            """;
+
+        // Act
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        // Assert
+        Assert.Empty(result.GeneratorDiagnostics);
         Assert.Null(result.GeneratedSource);
     }
 
@@ -421,7 +453,7 @@ public class CommandDiscoveryTests
         var source = Header + declaration + AddWrapped;
 
         // Act
-        var result = GeneratorTestHelper.RunGenerator(source, generators: [new TypeGenerator("namespace TestApp;")]);
+        var result = GeneratorTestHelper.RunGenerator(source, otherGeneratedSource: "namespace TestApp;" + GeneratedType);
 
         // Assert
         Assert.Empty(result.Problems);
@@ -437,7 +469,7 @@ public class CommandDiscoveryTests
         var source = Header + declaration + AddDirectly;
 
         // Act
-        var result = GeneratorTestHelper.RunGenerator(source, generators: [new TypeGenerator(string.Empty)]);
+        var result = GeneratorTestHelper.RunGenerator(source, otherGeneratedSource: GeneratedType);
 
         // Assert
         Assert.Empty(result.Problems);
@@ -462,18 +494,5 @@ public class CommandDiscoveryTests
         Assert.Single(generatedSource.Split('\n'), x => x.Contains($"AddCommandMetadata<{type}>(\"foo\", \"Foo command\");", StringComparison.Ordinal));
         Assert.Single(generatedSource.Split('\n'), x => x.Contains($"AddFilterDescriptor<{type}, global::TestApp.FooFilter>(1);", StringComparison.Ordinal));
         Assert.Single(generatedSource.Split('\n'), x => x.Contains($"AddActionBuilder<{type}>(static context =>", StringComparison.Ordinal));
-    }
-
-    private sealed class TypeGenerator(string header) : IIncrementalGenerator
-    {
-        public void Initialize(IncrementalGeneratorInitializationContext context) =>
-            context.RegisterSourceOutput(context.CompilationProvider, (output, _) => output.AddSource("GeneratedType.g.cs", header +
-                """
-
-                public class GeneratedType : global::Smart.CommandLine.Hosting.ICommandFilter
-                {
-                    public global::System.Threading.Tasks.ValueTask ExecuteAsync(global::Smart.CommandLine.Hosting.CommandContext context, global::Smart.CommandLine.Hosting.CommandDelegate next) => next(context);
-                }
-                """));
     }
 }

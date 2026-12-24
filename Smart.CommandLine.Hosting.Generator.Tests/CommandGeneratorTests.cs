@@ -1,5 +1,7 @@
 namespace Smart.CommandLine.Hosting.Generator.Tests;
 
+using System.Globalization;
+
 using Microsoft.CodeAnalysis;
 
 public class CommandGeneratorTests
@@ -550,6 +552,57 @@ public class CommandGeneratorTests
         Assert.NotNull(result.GeneratedSource);
         Assert.Contains("AddFilterDescriptor<global::TestApp.FooCommand, global::TestApp.LoggingFilter>(10);", result.GeneratedSource, StringComparison.Ordinal);
         Assert.Empty(result.CompilationErrors);
+    }
+
+    [Fact]
+    public void GenerateFilterAttributeWithNegativeOrderDoesNotDependOnCulture()
+    {
+        // Arrange
+        const string source =
+            """
+            using System.Threading.Tasks;
+            using Smart.CommandLine.Hosting;
+
+            namespace TestApp;
+
+            public sealed class LoggingFilter : ICommandFilter
+            {
+                public ValueTask ExecuteAsync(CommandContext context, CommandDelegate next) => next(context);
+            }
+
+            [Command("foo", "Foo command")]
+            [Filter<LoggingFilter>(Order = -10)]
+            public sealed class FooCommand : ICommandHandler
+            {
+                public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+            }
+
+            public static class Program
+            {
+                public static void Main(string[] args)
+                {
+                    var builder = CommandHost.CreateBuilder(args);
+                    builder.ConfigureCommands(static commands => commands.AddCommand<FooCommand>());
+                    _ = builder.Build();
+                }
+            }
+            """;
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("sv-SE");
+
+        try
+        {
+            // Act
+            var result = GeneratorTestHelper.RunGenerator(source);
+
+            // Assert
+            Assert.Empty(result.Problems);
+            Assert.Contains("AddFilterDescriptor<global::TestApp.FooCommand, global::TestApp.LoggingFilter>(-10);", result.GeneratedSource, StringComparison.Ordinal);
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     //--------------------------------------------------------------------------------

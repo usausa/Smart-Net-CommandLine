@@ -26,9 +26,32 @@ public sealed class PipelineCacheTests
         }
         """;
 
+    private const string DiagnosticSource =
+        """
+        using Smart.CommandLine.Hosting;
+
+        namespace TestApp;
+
+        [Command("foo")]
+        public sealed class FooCommand
+        {
+            [Option<string>("--name")]
+            public string Name => string.Empty;
+        }
+
+        public static class Program
+        {
+            public static void Main(string[] args)
+            {
+                var builder = CommandHost.CreateBuilder(args);
+                builder.ConfigureCommands(static commands => commands.AddCommand<FooCommand>());
+                _ = builder.Build();
+            }
+        }
+        """;
+
     private const string UnrelatedSource =
         """
-        namespace Other;
 
         internal sealed class Unrelated;
         """;
@@ -63,7 +86,7 @@ public sealed class PipelineCacheTests
     public void UnrelatedEditKeepsModelCached()
     {
         // Arrange & Act
-        var result = GeneratorTestHelper.RunIncremental(Source, UnrelatedSource);
+        var result = GeneratorTestHelper.RunIncrementalEdit(Source, "\n" + Source + UnrelatedSource);
 
         // Assert
         Assert.Equal(result.FirstGeneratedText, result.SecondGeneratedText);
@@ -86,6 +109,17 @@ public sealed class PipelineCacheTests
         Assert.Contains("FooCommand", result.FirstGeneratedText, StringComparison.Ordinal);
         Assert.NotEmpty(result.OutputReasons);
         Assert.DoesNotContain(result.OutputReasons, static x => x.IsChanged());
+    }
+
+    [Fact]
+    public void EditAboveDiagnosticKeepsCodeCached()
+    {
+        // Arrange & Act
+        var result = GeneratorTestHelper.RunIncrementalEdit(DiagnosticSource, "\n" + DiagnosticSource);
+
+        // Assert
+        Assert.Single(result.OutputReasons, static x => x.IsChanged());
+        Assert.Same(result.FirstResult.Results.Single().GeneratedSources.Single().SourceText, result.SecondResult.Results.Single().GeneratedSources.Single().SourceText);
     }
 
     [Fact]

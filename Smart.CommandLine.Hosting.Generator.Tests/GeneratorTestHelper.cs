@@ -3,7 +3,6 @@ namespace Smart.CommandLine.Hosting.Generator.Tests;
 using System.Collections.Generic;
 
 using Microsoft.CodeAnalysis;
-using Microsoft.CodeAnalysis.CSharp;
 
 using Smart.CommandLine.Hosting;
 
@@ -13,7 +12,7 @@ internal static class GeneratorTestHelper
 {
     private const string InitializerHintName = "CommandInitializer.g.cs";
 
-    private static GeneratorTestRunner CreateRunner(IReadOnlyDictionary<string, string>? globalOptions)
+    private static GeneratorTestRunner CreateRunner(IReadOnlyDictionary<string, string>? globalOptions = null)
     {
         var runner = GeneratorTestRunner
             .For<CommandGenerator>()
@@ -35,65 +34,47 @@ internal static class GeneratorTestHelper
     public static GeneratorResult RunGenerator(
         string source,
         IReadOnlyDictionary<string, string>? globalOptions = null,
-        params IIncrementalGenerator[] generators)
+        string? otherGeneratedSource = null)
     {
         var runner = CreateRunner(globalOptions);
-        foreach (var generator in generators)
+        if (otherGeneratedSource is not null)
         {
-            runner.Add(generator);
+            runner.WithGeneratedSource(otherGeneratedSource);
         }
 
-        var result = runner.Run(source);
+        return CreateResult(runner.Run(source));
+    }
 
-        return new GeneratorResult
+    public static GeneratorResult RunGeneratorWithLibrary(string source, string librarySource, bool isProjectReference)
+    {
+        var library = CreateRunner()
+            .WithAssemblyName("Library")
+            .WithOutputKind(OutputKind.DynamicallyLinkedLibrary)
+            .Run(librarySource);
+        Assert.Empty(library.Problems);
+
+        return CreateResult(CreateRunner()
+            .WithReference(isProjectReference ? library.OutputCompilation.ToMetadataReference() : library.CreateReference())
+            .Run(source));
+    }
+
+    private static GeneratorResult CreateResult(GeneratorTestResult result) =>
+        new()
         {
             GeneratedSource = result.FindGeneratedSource(InitializerHintName),
             GeneratorDiagnostics = result.GeneratorDiagnostics,
             CompilationErrors = result.CompilationErrors,
             Problems = result.Problems
         };
-    }
-
-    public static GeneratorResult RunGeneratorWithLibrary(string source, string librarySource, bool isProjectReference)
-    {
-        var (driver, compilation) = CreateRunner(null).CreateDriver(source);
-        var library = compilation
-            .RemoveAllSyntaxTrees()
-            .AddSyntaxTrees(CSharpSyntaxTree.ParseText(librarySource, (CSharpParseOptions)compilation.SyntaxTrees.First().Options, cancellationToken: TestContext.Current.CancellationToken))
-            .WithAssemblyName("Library")
-            .WithOptions(compilation.Options.WithOutputKind(OutputKind.DynamicallyLinkedLibrary));
-        Assert.Empty(library.GetDiagnostics(TestContext.Current.CancellationToken));
-
-        driver = driver.RunGeneratorsAndUpdateCompilation(
-            compilation.AddReferences(isProjectReference ? library.ToMetadataReference() : EmitReference(library)),
-            out var output,
-            out var diagnostics,
-            TestContext.Current.CancellationToken);
-
-        return new GeneratorResult
-        {
-            GeneratedSource = driver.GetRunResult().GeneratedTrees.SingleOrDefault()?.ToString(),
-            GeneratorDiagnostics = diagnostics,
-            CompilationErrors = [.. output.GetDiagnostics(TestContext.Current.CancellationToken).Where(static x => x.Severity == DiagnosticSeverity.Error)]
-        };
-    }
 
     public static IReadOnlyList<string> GetProblemIds(string source) =>
-        [.. CreateRunner(null).GetProblems(source).Select(static x => x.Id)];
+        [.. CreateRunner().GetProblems(source).Select(static x => x.Id)];
 
     public static IncrementalRunResult RunIncremental(string source, string addedSource) =>
-        CreateRunner(null).WithTracking().RunIncremental(source, addedSource);
+        CreateRunner().WithTracking().RunIncremental(source, addedSource);
 
     public static IncrementalRunResult RunIncrementalEdit(string source, string editedSource) =>
-        CreateRunner(null).WithTracking().RunIncrementalEdit(source, editedSource);
-
-    private static PortableExecutableReference EmitReference(Compilation compilation)
-    {
-        using var stream = new MemoryStream();
-        compilation.Emit(stream, cancellationToken: TestContext.Current.CancellationToken);
-
-        return MetadataReference.CreateFromImage(stream.ToArray());
-    }
+        CreateRunner().WithTracking().RunIncrementalEdit(source, editedSource);
 
     internal sealed class GeneratorResult
     {

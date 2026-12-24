@@ -192,6 +192,47 @@ public class OptionDeclarationTests
     }
 
     [Theory]
+    [InlineData("FooCommand<Item>")]
+    [InlineData("FooCommand<Item[]>")]
+    public void Scl0001CommandWithTypeArgumentThatCannotBeReferredToEmitsDiagnostic(string type)
+    {
+        // Arrange
+        var source = $$"""
+            using System.Threading.Tasks;
+            using Smart.CommandLine.Hosting;
+
+            namespace TestApp;
+
+            [Command("foo", "Foo command")]
+            public sealed class FooCommand<T> : ICommandHandler
+            {
+                public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+            }
+
+            public static class Program
+            {
+                public static void Main(string[] args)
+                {
+                    var builder = CommandHost.CreateBuilder(args);
+                    builder.ConfigureCommands(static commands => commands.AddCommand<{{type}}>());
+                    _ = builder.Build();
+                }
+
+                private sealed class Item;
+            }
+            """;
+
+        // Act
+        var result = GeneratorTestHelper.RunGenerator(source);
+
+        // Assert
+        var diagnostic = Assert.Single(result.Problems);
+        Assert.Equal("SCL0001", diagnostic.Id);
+        Assert.Equal($"AddCommand<{type}>", source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
+        Assert.EndsWith($"type=[TestApp.{type.Replace("Item", "TestApp.Program.Item", StringComparison.Ordinal)}]", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    [Theory]
     [InlineData("public string Name { get; init; } = string.Empty;")]
     [InlineData("public string Name { get; private set; } = string.Empty;")]
     [InlineData("public string Name => string.Empty;")]

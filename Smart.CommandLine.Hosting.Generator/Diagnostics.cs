@@ -9,7 +9,7 @@ internal static class Diagnostics
     public static DiagnosticDescriptor CommandNotReferable { get; } = new(
         id: "SCL0001",
         title: "Command type cannot be referred to",
-        messageFormat: "Command type must not be file-local or nested in a private or protected type, and is not registered. type=[{0}]",
+        messageFormat: "Command type cannot be referred to from the generated code, and is not registered. type=[{0}]",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,
@@ -53,7 +53,7 @@ internal static class Diagnostics
     public static DiagnosticDescriptor FilterNotReferable { get; } = new(
         id: "SCL0006",
         title: "Filter type cannot be referred to",
-        messageFormat: "Filter type must not be file-local, nested in a private or protected type, or internal to another assembly, and is not registered. type=[{0}]",
+        messageFormat: "Filter type cannot be referred to from the generated code, and is not registered. type=[{0}]",
         category: "Usage",
         defaultSeverity: DiagnosticSeverity.Error,
         isEnabledByDefault: true,

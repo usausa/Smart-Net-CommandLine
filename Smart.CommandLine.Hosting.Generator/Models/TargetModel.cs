@@ -6,4 +6,5 @@ internal sealed record TargetModel(
     string TypeFullName,
     bool IsAdded,
     CommandTypeModel? Command,
-    DiagnosticInfo? Diagnostic = null);
+    bool HasErrorType = false,
+    EquatableArray<DiagnosticInfo> Diagnostics = default);
