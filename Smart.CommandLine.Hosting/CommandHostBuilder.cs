@@ -23,7 +23,7 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
 
     private readonly HostEnvironment environment;
 
-    private readonly LoggingBuilder loggingBuilder;
+    private ILoggingBuilder? loggingBuilder;
 
     private Action<ICommandBuilder>? commandConfiguration;
 
@@ -37,7 +37,18 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
 
     public IServiceCollection Services => services;
 
-    public ILoggingBuilder Logging => loggingBuilder;
+    public ILoggingBuilder Logging
+    {
+        get
+        {
+            if (loggingBuilder is null)
+            {
+                services.AddLogging(x => loggingBuilder = x);
+            }
+
+            return loggingBuilder!;
+        }
+    }
 
     public CommandHostBuilder(string[] args)
     {
@@ -47,7 +58,6 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
         var contentRootPath = AppContext.BaseDirectory;
         environment = new HostEnvironment
         {
-            ApplicationName = Assembly.GetEntryAssembly()?.GetName().Name ?? string.Empty,
             EnvironmentName = System.Environment.GetEnvironmentVariable("DOTNET_ENVIRONMENT") ?? "Production",
             ContentRootPath = contentRootPath,
             ContentRootFileProvider = new PhysicalFileProvider(contentRootPath)
@@ -69,9 +79,6 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
 
         // Configuration
         configuration = new ConfigurationManager();
-
-        // Logging
-        loggingBuilder = new LoggingBuilder(services);
 
         // Add basic services
         services.AddSingleton<IConfiguration>(configuration);
@@ -126,6 +133,14 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
         foreach (var commandDescriptor in commandDescriptors)
         {
             AddCommandFilters(commandDescriptor);
+        }
+
+        // Logging
+        if (loggingBuilder is null)
+        {
+            services.TryAddSingleton<ILoggerFactory>(static provider =>
+                new LoggerFactory(provider.GetServices<ILoggerProvider>(), new LoggerFilterOptions { MinLevel = LogLevel.Information }));
+            services.TryAddSingleton(typeof(ILogger<>), typeof(Logger<>));
         }
 
         // Service provider
@@ -292,23 +307,17 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
 
 internal sealed class HostEnvironment : IHostEnvironment
 {
-    public string ApplicationName { get; set; } = default!;
+    public string ApplicationName
+    {
+        get => field ??= Assembly.GetEntryAssembly()?.GetName().Name ?? string.Empty;
+        set;
+    }
 
     public string EnvironmentName { get; set; } = default!;
 
     public string ContentRootPath { get; set; } = default!;
 
     public IFileProvider ContentRootFileProvider { get; set; } = default!;
-}
-
-internal sealed class LoggingBuilder : ILoggingBuilder
-{
-    public IServiceCollection Services { get; }
-
-    public LoggingBuilder(IServiceCollection services)
-    {
-        Services = services;
-    }
 }
 
 //--------------------------------------------------------------------------------

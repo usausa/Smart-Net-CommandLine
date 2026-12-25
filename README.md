@@ -66,7 +66,7 @@ builder.ConfigureCommands(commands =>
     });
 });
 
-var host = builder.Build();
+await using var host = builder.Build();
 return await host.RunAsync();
 ```
 

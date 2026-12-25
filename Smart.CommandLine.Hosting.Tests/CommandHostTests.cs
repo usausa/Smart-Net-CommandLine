@@ -1,8 +1,11 @@
 namespace Smart.CommandLine.Hosting;
 
+using System.Reflection;
+
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Primitives;
 
 public sealed class CommandHostTests
 {
@@ -111,6 +114,26 @@ public sealed class CommandHostTests
     }
 
     //--------------------------------------------------------------------------------
+    // Default configuration
+    //--------------------------------------------------------------------------------
+
+    [Fact]
+    public void UseDefaultConfigurationReadsSettingsFilesWithoutWatching()
+    {
+        // Arrange
+        var fileProvider = new RecordingFileProvider();
+        var builder = CommandHost.CreateBuilder([]);
+        builder.Configuration.SetFileProvider(fileProvider);
+
+        // Act
+        builder.UseDefaultConfiguration();
+
+        // Assert
+        Assert.Equal(["appsettings.json", $"appsettings.{builder.Environment.EnvironmentName}.json"], fileProvider.Files);
+        Assert.Empty(fileProvider.Watches);
+    }
+
+    //--------------------------------------------------------------------------------
     // Helper
     //--------------------------------------------------------------------------------
 
@@ -129,6 +152,27 @@ public sealed class CommandHostTests
         {
             base.Dispose(disposing);
             Disposed = disposing;
+        }
+    }
+
+    private sealed class RecordingFileProvider : IFileProvider
+    {
+        public List<string> Files { get; } = [];
+
+        public List<string> Watches { get; } = [];
+
+        public IDirectoryContents GetDirectoryContents(string subpath) => NotFoundDirectoryContents.Singleton;
+
+        public IFileInfo GetFileInfo(string subpath)
+        {
+            Files.Add(subpath);
+            return new NotFoundFileInfo(subpath);
+        }
+
+        public IChangeToken Watch(string filter)
+        {
+            Watches.Add(filter);
+            return NullChangeToken.Singleton;
         }
     }
 
@@ -193,5 +237,28 @@ public sealed class CommandHostBuilderEnvironmentTests
         {
             Environment.SetEnvironmentVariable("DOTNET_ENVIRONMENT", original);
         }
+    }
+
+    [Fact]
+    public void CreateBuilderSetsApplicationNameFromEntryAssembly()
+    {
+        // Act
+        var builder = CommandHost.CreateBuilder([]);
+
+        // Assert
+        Assert.Equal(Assembly.GetEntryAssembly()!.GetName().Name, builder.Environment.ApplicationName);
+    }
+
+    [Fact]
+    public void ApplicationNameCanBeReplaced()
+    {
+        // Arrange
+        var builder = CommandHost.CreateBuilder([]);
+
+        // Act
+        builder.Environment.ApplicationName = "Replaced";
+
+        // Assert
+        Assert.Equal("Replaced", builder.Environment.ApplicationName);
     }
 }

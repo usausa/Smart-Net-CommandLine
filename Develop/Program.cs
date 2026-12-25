@@ -54,7 +54,7 @@ builder.ConfigureCommands(commands =>
     });
 });
 
-var host = builder.Build();
+await using var host = builder.Build();
 
 var exitCode = await host.RunAsync();
 Console.WriteLine($"ExitCode: {exitCode}");
