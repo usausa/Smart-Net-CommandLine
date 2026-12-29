@@ -870,7 +870,7 @@ public sealed class CommandGenerator : IIncrementalGenerator
                 .Indent()
                 .Append("if (result.GetResult(")
                 .Append(optionVar)
-                .Append(") is not null)")
+                .Append(option.DefaultValue is null ? ") is { Implicit: false })" : ") is not null)")
                 .NewLine();
             builder.BeginScope();
             builder

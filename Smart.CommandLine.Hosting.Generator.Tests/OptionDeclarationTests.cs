@@ -543,6 +543,12 @@ public class OptionDeclarationTests
                 [Option<string>("--name")]
                 public string Name { get; set; } = "initial";
 
+                [Option<bool>("--enabled")]
+                public bool Enabled { get; set; } = true;
+
+                [Option<bool>("--visible", DefaultValue = false)]
+                public bool Visible { get; set; } = true;
+
                 public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
             }
             """ + Program;
@@ -551,7 +557,10 @@ public class OptionDeclarationTests
         var result = GeneratorTestHelper.RunGenerator(source);
 
         // Assert
-        Assert.Contains("if (result.GetResult(option0) is not null)", result.GeneratedSource, StringComparison.Ordinal);
+        Assert.Empty(result.Problems);
+        Assert.Contains("if (result.GetResult(option0) is { Implicit: false })", result.GeneratedSource, StringComparison.Ordinal);
+        Assert.Contains("if (result.GetResult(option1) is { Implicit: false })", result.GeneratedSource, StringComparison.Ordinal);
+        Assert.Contains("if (result.GetResult(option2) is not null)", result.GeneratedSource, StringComparison.Ordinal);
     }
 
     [Fact]

@@ -4,6 +4,8 @@
 namespace Smart.CommandLine.Hosting;
 
 using System.CommandLine;
+using System.CommandLine.Completions;
+using System.Globalization;
 
 public sealed class CommandMetadataProviderTests
 {
@@ -115,6 +117,105 @@ public sealed class CommandMetadataProviderTests
     {
         [Option<int>("--port", "-p", Completions = [80, 443, 8080, 8443])]
         public int Port { get; set; }
+
+        public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+    }
+#pragma warning restore CA1812
+
+    private sealed class CommandWithTypedInitializer : ICommandHandler
+    {
+        [Option<int>("--count")]
+        public int Count { get; set; } = 5;
+
+        [Option<int>("--limit")]
+        public int? Limit { get; set; } = 6;
+
+        [Option<DayOfWeek>("--day")]
+        public DayOfWeek Day { get; set; } = DayOfWeek.Friday;
+
+        [Option<bool>("--enabled")]
+        public bool Enabled { get; set; } = true;
+
+        public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+    }
+
+    private sealed class CommandWithEmptyDefaultValue : ICommandHandler
+    {
+        [Option<int>("--count", DefaultValue = 0)]
+        public int Count { get; set; } = 5;
+
+        [Option<string>("--name", DefaultValue = null)]
+        public string? Name { get; set; } = "initial";
+
+        [Option<bool>("--enabled", DefaultValue = false)]
+        public bool Enabled { get; set; } = true;
+
+        public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+    }
+
+    [AttributeUsage(AttributeTargets.Property)]
+    private sealed class CustomOptionAttribute : BaseOptionAttribute
+    {
+        private readonly object? defaultValue;
+
+        public CustomOptionAttribute(string name, object? defaultValue)
+            : base(Int32.MaxValue, name, [])
+        {
+            this.defaultValue = defaultValue;
+        }
+
+        protected override object? ResolveDefaultValue() => defaultValue;
+
+        protected override string[] ResolveCompletions() => [];
+    }
+
+    private sealed class CommandWithCustomOption : ICommandHandler
+    {
+        [CustomOption("--count", 10)]
+        public int Count { get; set; } = 5;
+
+        [CustomOption("--name", null)]
+        public string Name { get; set; } = "initial";
+
+        public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+    }
+
+    private abstract class CommandWithVirtualOptions : ICommandHandler
+    {
+        [Option("--name")]
+        public virtual string Name { get; set; } = default!;
+
+        [Option("--value")]
+        public abstract int Value { get; set; }
+
+        public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+    }
+
+    private class CommandWithOverride : CommandWithVirtualOptions
+    {
+        public override string Name { get; set; } = default!;
+
+        public override int Value { get; set; }
+    }
+
+    private sealed class CommandWithNestedOverride : CommandWithOverride
+    {
+        public override string Name { get; set; } = default!;
+    }
+
+#pragma warning disable CA1812
+    private sealed class CommandWithTypedRequired : ICommandHandler
+    {
+        [Option<int>("--count", Required = true)]
+        public int Count { get; set; }
+
+        public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+    }
+
+    private sealed class CommandWithDoubleCompletions : ICommandHandler
+    {
+        [Option<double>("--rate", Completions = [1.5, -2.5])]
+        public double Rate { get; set; }
 
         public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
     }
@@ -785,6 +886,212 @@ public sealed class CommandMetadataProviderTests
         var formatOption = (Option<string>)command.Options.First(o => o.Name == "--format");
         Assert.Equal("csv", parseResult.GetValue(formatOption));
         Assert.Equal("csv", commandInstance.Format);
+    }
+
+    [Fact]
+    public async Task ResolveActionBuilderOperationWithTypedOptionKeepsInitialValue()
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithTypedInitializer), command, serviceProvider);
+
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithTypedInitializer));
+        actionBuilder(context);
+
+        var commandInstance = new CommandWithTypedInitializer();
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        var parseResult = rootCommand.Parse("test");
+        var commandContext = new CommandContext(typeof(CommandWithTypedInitializer), commandInstance, serviceProvider, CancellationToken.None);
+
+        // Act
+        await context.Operation!(commandInstance, parseResult, commandContext);
+
+        // Assert
+        Assert.Equal(5, commandInstance.Count);
+        Assert.Equal(6, commandInstance.Limit);
+        Assert.Equal(DayOfWeek.Friday, commandInstance.Day);
+    }
+
+    [Theory]
+    [InlineData("test", true)]
+    [InlineData("test --enabled", true)]
+    [InlineData("test --enabled true", true)]
+    [InlineData("test --enabled false", false)]
+    public async Task ResolveActionBuilderOperationWithBooleanOptionUsesProvidedValue(string commandLine, bool expected)
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithTypedInitializer), command, serviceProvider);
+
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithTypedInitializer));
+        actionBuilder(context);
+
+        var commandInstance = new CommandWithTypedInitializer();
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        var parseResult = rootCommand.Parse(commandLine);
+        var commandContext = new CommandContext(typeof(CommandWithTypedInitializer), commandInstance, serviceProvider, CancellationToken.None);
+
+        // Act
+        await context.Operation!(commandInstance, parseResult, commandContext);
+
+        // Assert
+        Assert.Equal(expected, commandInstance.Enabled);
+    }
+
+    [Fact]
+    public async Task ResolveActionBuilderOperationWithEmptyDefaultValueOverwritesInitialValue()
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithEmptyDefaultValue), command, serviceProvider);
+
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithEmptyDefaultValue));
+        actionBuilder(context);
+
+        var commandInstance = new CommandWithEmptyDefaultValue();
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        var parseResult = rootCommand.Parse("test");
+        var commandContext = new CommandContext(typeof(CommandWithEmptyDefaultValue), commandInstance, serviceProvider, CancellationToken.None);
+
+        // Act
+        await context.Operation!(commandInstance, parseResult, commandContext);
+
+        // Assert
+        Assert.Equal(0, commandInstance.Count);
+        Assert.Null(commandInstance.Name);
+        Assert.False(commandInstance.Enabled);
+    }
+
+    [Fact]
+    public async Task ResolveActionBuilderOperationWithCustomOptionUsesNonNullDefaultValue()
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithCustomOption), command, serviceProvider);
+
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithCustomOption));
+        actionBuilder(context);
+
+        var commandInstance = new CommandWithCustomOption();
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        var parseResult = rootCommand.Parse("test");
+        var commandContext = new CommandContext(typeof(CommandWithCustomOption), commandInstance, serviceProvider, CancellationToken.None);
+
+        // Act
+        await context.Operation!(commandInstance, parseResult, commandContext);
+
+        // Assert
+        Assert.Equal(10, commandInstance.Count);
+        Assert.Equal("initial", commandInstance.Name);
+    }
+
+    [Fact]
+    public void ResolveActionBuilderWithTypedRequiredReportsMissingOption()
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithTypedRequired), command, serviceProvider);
+
+        // Act
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithTypedRequired));
+        actionBuilder(context);
+
+        // Assert
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        Assert.Single(rootCommand.Parse("test").Errors);
+        Assert.Empty(rootCommand.Parse("test --count 1").Errors);
+    }
+
+    [Fact]
+    public async Task ResolveActionBuilderOperationWithOverrideUsesSingleOption()
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithOverride), command, serviceProvider);
+
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithOverride));
+        actionBuilder(context);
+
+        var commandInstance = new CommandWithOverride();
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        var parseResult = rootCommand.Parse("test --name abc --value 1");
+        var commandContext = new CommandContext(typeof(CommandWithOverride), commandInstance, serviceProvider, CancellationToken.None);
+
+        // Act
+        await context.Operation!(commandInstance, parseResult, commandContext);
+
+        // Assert
+        Assert.Equal(["--name", "--value"], command.Options.Select(static x => x.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("abc", commandInstance.Name);
+        Assert.Equal(1, commandInstance.Value);
+    }
+
+    [Fact]
+    public async Task ResolveActionBuilderOperationWithNestedOverrideUsesSingleOption()
+    {
+        // Arrange
+        var serviceProvider = new TestServiceProvider();
+        var command = new Command("test");
+        var context = new CommandActionBuilderContext(typeof(CommandWithNestedOverride), command, serviceProvider);
+
+        var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(typeof(CommandWithNestedOverride));
+        actionBuilder(context);
+
+        var commandInstance = new CommandWithNestedOverride();
+        var rootCommand = new RootCommand();
+        rootCommand.Subcommands.Add(command);
+        var parseResult = rootCommand.Parse("test --name abc --value 1");
+        var commandContext = new CommandContext(typeof(CommandWithNestedOverride), commandInstance, serviceProvider, CancellationToken.None);
+
+        // Act
+        await context.Operation!(commandInstance, parseResult, commandContext);
+
+        // Assert
+        Assert.Equal(["--name", "--value"], command.Options.Select(static x => x.Name).Order(StringComparer.Ordinal));
+        Assert.Equal("abc", commandInstance.Name);
+        Assert.Equal(1, commandInstance.Value);
+    }
+
+    [Theory]
+    [InlineData(typeof(CommandWithCompletions), new[] { "json", "xml", "yaml" })]
+    [InlineData(typeof(CommandWithIntCompletions), new[] { "443", "80", "8080", "8443" })]
+    [InlineData(typeof(CommandWithDoubleCompletions), new[] { "-2.5", "1.5" })]
+    public void ResolveActionBuilderWithCompletionsSetsCompletionSources(Type type, string[] expected)
+    {
+        var culture = CultureInfo.CurrentCulture;
+        CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+
+        try
+        {
+            // Arrange
+            var serviceProvider = new TestServiceProvider();
+            var command = new Command("test");
+            var context = new CommandActionBuilderContext(type, command, serviceProvider);
+
+            // Act
+            var actionBuilder = CommandMetadataProvider.ResolveActionBuilder(type);
+            actionBuilder(context);
+
+            // Assert
+            var option = Assert.Single(command.Options);
+            Assert.Equal(expected, option.GetCompletions(CompletionContext.Empty).Select(static x => x.Label).Order(StringComparer.Ordinal));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = culture;
+        }
     }
 
     [Fact]

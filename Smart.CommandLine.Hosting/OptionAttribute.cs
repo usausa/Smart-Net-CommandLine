@@ -1,5 +1,7 @@
 namespace Smart.CommandLine.Hosting;
 
+using System.Globalization;
+
 #pragma warning disable CA1711
 internal interface IOptionAttribute
 {
@@ -12,6 +14,8 @@ internal interface IOptionAttribute
     string? GetDescription();
 
     bool GetRequired();
+
+    bool HasDefaultValue();
 
     object? GetDefaultValue();
 
@@ -50,9 +54,13 @@ public abstract class BaseOptionAttribute : Attribute, IOptionAttribute
 
     bool IOptionAttribute.GetRequired() => Required;
 
+    bool IOptionAttribute.HasDefaultValue() => IsDefaultValueSpecified();
+
     object? IOptionAttribute.GetDefaultValue() => ResolveDefaultValue();
 
     string[] IOptionAttribute.GetCompletions() => ResolveCompletions();
+
+    private protected virtual bool IsDefaultValueSpecified() => ResolveDefaultValue() is not null;
 
     protected abstract object? ResolveDefaultValue();
 
@@ -81,7 +89,17 @@ public sealed class OptionAttribute : BaseOptionAttribute
 
 public sealed class OptionAttribute<T> : BaseOptionAttribute
 {
-    public T? DefaultValue { get; set; }
+    private bool defaultValueSpecified;
+
+    public T? DefaultValue
+    {
+        get;
+        set
+        {
+            field = value;
+            defaultValueSpecified = true;
+        }
+    }
 
     public T[]? Completions { get; set; }
 
@@ -95,8 +113,10 @@ public sealed class OptionAttribute<T> : BaseOptionAttribute
     {
     }
 
+    private protected override bool IsDefaultValueSpecified() => defaultValueSpecified;
+
     protected override object? ResolveDefaultValue() => DefaultValue;
 
     protected override string[] ResolveCompletions() =>
-        Completions is { Length: > 0 } ? Completions.Select(c => c?.ToString() ?? string.Empty).ToArray() : [];
+        Completions is { Length: > 0 } ? Completions.Select(static c => Convert.ToString(c, CultureInfo.InvariantCulture) ?? string.Empty).ToArray() : [];
 }

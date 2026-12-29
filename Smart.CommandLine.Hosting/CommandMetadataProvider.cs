@@ -134,7 +134,7 @@ public static class CommandMetadataProvider
             // Resolve the generic ParseResult.GetValue<T>(Option<T>) definition once per command type.
             var getValueDefinition = ResolveParseResultGetValueMethod();
 
-            var propertyArguments = new List<(PropertyInfo Property, Option Option, MethodInfo GetValue)>();
+            var propertyArguments = new List<(PropertyInfo Property, Option Option, bool HasDefaultValue, MethodInfo GetValue)>();
 
             // Add option
             foreach (var (property, attribute) in EnumerableTargetProperties(context.CommandType))
@@ -154,17 +154,17 @@ public static class CommandMetadataProvider
                 option.Required = attribute.GetRequired();
 
                 // Set default value factory
-                var (hasValue, value) = GetDefaultValue(attribute);
-                if (hasValue)
+                var hasDefaultValue = attribute.HasDefaultValue();
+                if (hasDefaultValue)
                 {
-                    SetDefaultValueFactory(option, property.PropertyType, value);
+                    SetDefaultValueFactory(option, property.PropertyType, attribute.GetDefaultValue());
                 }
 
                 // Set completion sources
                 var completions = attribute.GetCompletions();
                 if (completions.Length > 0)
                 {
-                    SetCompletionSources(option, completions);
+                    option.CompletionSources.Add(completions);
                 }
 
                 // Add to context
@@ -172,16 +172,17 @@ public static class CommandMetadataProvider
 
                 // Pre-build the closed generic getter so it is not resolved on every execution.
                 var getValue = getValueDefinition.MakeGenericMethod(property.PropertyType);
-                propertyArguments.Add((property, option, getValue));
+                propertyArguments.Add((property, option, hasDefaultValue, getValue));
             }
 
             // Build operation
             context.Operation = (command, parseResult, commandContext) =>
             {
                 // Set property values
-                foreach (var (property, option, getValue) in propertyArguments)
+                foreach (var (property, option, hasDefaultValue, getValue) in propertyArguments)
                 {
-                    if (parseResult.GetResult(option) is null)
+                    var result = parseResult.GetResult(option);
+                    if ((result is null) || (result.Implicit && !hasDefaultValue))
                     {
                         continue;
                     }
@@ -215,7 +216,7 @@ public static class CommandMetadataProvider
                     continue;
                 }
 
-                if (property.GetCustomAttribute<BaseOptionAttribute>() is IOptionAttribute attribute)
+                if (property.GetCustomAttribute<BaseOptionAttribute>(false) is IOptionAttribute attribute)
                 {
                     propertiesWithMetadata.Add((property, attribute, currentLevel, attribute.GetOrder(), i));
                 }
@@ -245,12 +246,6 @@ public static class CommandMetadataProvider
         return propertiesWithMetadata.Select(static x => (x.Property, x.Attribute));
     }
 
-    private static (bool HasValue, object? Value) GetDefaultValue(IOptionAttribute attribute)
-    {
-        var defaultValue = attribute.GetDefaultValue();
-        return defaultValue is not null ? (true, defaultValue) : (false, null);
-    }
-
     [RequiresUnreferencedCode("Uses GetProperty and MakeGenericMethod with reflection.")]
     [RequiresDynamicCode("Uses MakeGenericMethod at runtime.")]
     private static void SetDefaultValueFactory(Option option, Type propertyType, object? value)
@@ -273,25 +268,6 @@ public static class CommandMetadataProvider
     private static Func<ArgumentResult, T> CreateDefaultValueFactory<T>(object? value)
     {
         return _ => (T)value!;
-    }
-
-    [RequiresUnreferencedCode("Uses GetProperty/GetMethod with reflection.")]
-    private static void SetCompletionSources(Option option, string[] completions)
-    {
-        if (completions.Length == 0)
-        {
-            return;
-        }
-
-        var completionSourcesProperty = option.GetType().GetProperty("CompletionSources", BindingFlags.Public | BindingFlags.Instance);
-        var completionSources = completionSourcesProperty?.GetValue(option);
-        if (completionSources is null)
-        {
-            return;
-        }
-
-        var addMethod = completionSources.GetType().GetMethod("Add", BindingFlags.Public | BindingFlags.Instance, null, [typeof(string[])], null);
-        addMethod?.Invoke(completionSources, [completions]);
     }
 
     [RequiresUnreferencedCode("Uses GetMethods with reflection.")]
