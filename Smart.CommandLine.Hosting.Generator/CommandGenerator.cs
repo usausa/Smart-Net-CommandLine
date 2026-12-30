@@ -546,12 +546,16 @@ public sealed class CommandGenerator : IIncrementalGenerator
 
     private static IEnumerable<DiagnosticInfo> SelectDiagnostics(Result<SettingModel> setting, ImmutableArray<TargetModel> targets)
     {
+        if (!setting.Value.Enable)
+        {
+            return setting.Diagnostics;
+        }
+
         var addedTypes = SelectAddedTypes(targets);
 
         return targets
             .Where(x => addedTypes.Contains(x.TypeFullName))
             .SelectMany(static x => x.Diagnostics)
-            .Where(x => setting.Value.Enable || !x.Descriptor.Equals(Diagnostics.FilterNotReferable))
             .Concat(setting.Diagnostics)
             .Distinct();
     }

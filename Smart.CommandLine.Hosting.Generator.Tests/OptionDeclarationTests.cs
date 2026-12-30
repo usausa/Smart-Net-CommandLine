@@ -262,7 +262,7 @@ public class OptionDeclarationTests
 
         // Assert
         Assert.Contains(enabled.GeneratorDiagnostics, static x => x.Id == "SCL0002");
-        Assert.Contains(disabled.GeneratorDiagnostics, static x => x.Id == "SCL0002");
+        Assert.Empty(disabled.Problems);
         Assert.DoesNotContain("\"--name\"", enabled.GeneratedSource, StringComparison.Ordinal);
     }
 
@@ -456,6 +456,48 @@ public class OptionDeclarationTests
         var diagnostic = Assert.Single(result.GeneratorDiagnostics);
         Assert.Equal("SCL0005", diagnostic.Id);
         Assert.EndsWith("property=[TestApp.CommandBase.Password], alias=[-p]", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    [Theory]
+    [InlineData("SCL0001", "[Command(\"foo\")] private sealed class FooCommand : CommandBase;")]
+    [InlineData("SCL0002", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<string>(\"--name\")] public string Name { get; init; } }")]
+    [InlineData("SCL0003", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<string>(\"--count\", DefaultValue = \"a\")] public int Count { get; set; } }")]
+    [InlineData("SCL0005", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<int>(\"--a\")] public int A { get; set; } [Option<int>(\"--a\")] public int B { get; set; } }")]
+    public void DisabledGeneratorEmitsNoDiagnosticOfDeclaration(string id, string command)
+    {
+        // Arrange
+        var source = $$"""
+            using System.Threading.Tasks;
+            using Smart.CommandLine.Hosting;
+
+            namespace TestApp;
+
+            public abstract class CommandBase : ICommandHandler
+            {
+                public ValueTask ExecuteAsync(CommandContext context) => ValueTask.CompletedTask;
+            }
+
+            public static class Program
+            {
+                public static void Main(string[] args)
+                {
+                    var builder = CommandHost.CreateBuilder(args);
+                    builder.ConfigureCommands(static commands => commands.AddCommand<FooCommand>());
+                    _ = builder.Build();
+                }
+
+                {{command}}
+            }
+            """;
+
+        // Act
+        var enabled = GeneratorTestHelper.RunGenerator(source);
+        var disabled = GeneratorTestHelper.RunGenerator(source, new Dictionary<string, string> { ["build_property.EnableSmartCommandLineHostingGenerator"] = "false" });
+
+        // Assert
+        Assert.Equal([id], enabled.Problems.Select(static x => x.Id));
+        Assert.Empty(disabled.Problems);
+        Assert.Null(disabled.GeneratedSource);
     }
 
     [Fact]
