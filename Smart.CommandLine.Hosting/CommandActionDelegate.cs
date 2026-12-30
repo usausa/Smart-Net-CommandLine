@@ -8,4 +8,4 @@ public delegate ValueTask CommandActionDelegate(
     ICommandHandler command,
     ParseResult parseResult,
     CommandContext commandContext);
-#pragma warning disable CA1711
+#pragma warning restore CA1711

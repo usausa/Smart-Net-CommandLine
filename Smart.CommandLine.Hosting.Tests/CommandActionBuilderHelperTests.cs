@@ -408,6 +408,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithoutOptions), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -432,6 +433,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(SimpleCommand), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult contains the values
@@ -464,6 +466,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithInitializer), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -489,6 +492,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithDefaultValue), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has default values
@@ -520,6 +524,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithDefaultValue), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has provided and default values
@@ -551,6 +556,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithAliases), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has the value
@@ -579,6 +585,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithDescription), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has the boolean value
@@ -657,6 +664,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithMultipleOptions), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has all values
@@ -691,6 +699,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithNullableType), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has the nullable value
@@ -717,6 +726,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithNullableType), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Verify ParseResult has null for nullable value
@@ -764,6 +774,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithCompletions), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -809,6 +820,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithGenericCompletions), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -854,6 +866,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithIntCompletions), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -880,6 +893,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithCompletions), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert - Completions provide suggestions but don't validate
@@ -906,6 +920,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithTypedInitializer), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -936,6 +951,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithTypedInitializer), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -960,6 +976,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithEmptyDefaultValue), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -986,6 +1003,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithCustomOption), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -1030,6 +1048,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithOverride), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert
@@ -1056,6 +1075,7 @@ public sealed class CommandMetadataProviderTests
         var commandContext = new CommandContext(typeof(CommandWithNestedOverride), commandInstance, serviceProvider, CancellationToken.None);
 
         // Act
+        context.Binder!(commandInstance, parseResult);
         await context.Operation!(commandInstance, parseResult, commandContext);
 
         // Assert

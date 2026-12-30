@@ -16,8 +16,8 @@ public sealed class CommandScopeTests
         await using var host = CreateBuilder(recorder, ["run"]).Build();
 
         // Act
-        await host.RunAsync();
-        await host.RunAsync();
+        await host.RunAsync(TestContext.Current.CancellationToken);
+        await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(2, recorder.Handlers.Count);
@@ -43,7 +43,7 @@ public sealed class CommandScopeTests
         await using var host = CreateBuilder(recorder, ["run"]).Build();
 
         // Act
-        await host.RunAsync();
+        await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         var handler = recorder.Handlers[0];
@@ -61,7 +61,7 @@ public sealed class CommandScopeTests
         var recorder = new ScopeRecorder();
         var host = CreateBuilder(recorder, ["run"]).Build();
 
-        await host.RunAsync();
+        await host.RunAsync(TestContext.Current.CancellationToken);
 
         var singleton = recorder.Handlers[0].Singleton;
         Assert.False(singleton.Disposed);
@@ -81,7 +81,7 @@ public sealed class CommandScopeTests
         await using var host = CreateBuilder(recorder, ["run"]).Build();
 
         // Act
-        await host.RunAsync();
+        await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         var provider = Assert.Single(recorder.ContextProviders);
@@ -141,8 +141,8 @@ public sealed class CommandScopeTests
         await using var host = builder.Build();
 
         // Act
-        await host.RunAsync();
-        await host.RunAsync();
+        await host.RunAsync(TestContext.Current.CancellationToken);
+        await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         var descriptor = Assert.Single(builder.Services, static x => x.ServiceType == typeof(RegistrationProbeCommand));

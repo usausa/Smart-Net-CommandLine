@@ -10,6 +10,8 @@ public sealed class CommandActionBuilderContext
 
     public IServiceProvider ServiceProvider { get; }
 
+    public Action<ICommandHandler, ParseResult>? Binder { get; set; }
+
     public CommandActionDelegate? Operation { get; set; }
 
     public CommandActionBuilderContext(Type commandType, Command command, IServiceProvider serviceProvider)

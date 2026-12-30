@@ -228,6 +228,7 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
 
         actionBuilder(builderContext);
 
+        var binder = builderContext.Binder;
         var operation = builderContext.Operation;
         if (operation is null)
         {
@@ -246,6 +247,8 @@ internal sealed class CommandHostBuilder : ICommandHostBuilder
             {
                 var handler = (ICommandHandler)scope.ServiceProvider.GetRequiredService(descriptor.CommandType);
                 var commandContext = new CommandContext(descriptor.CommandType, handler, scope.ServiceProvider, token);
+
+                binder?.Invoke(handler, parseResult);
 
                 await filterPipeline.ExecuteAsync(commandContext, ctx => operation(handler, parseResult, ctx)).ConfigureAwait(false);
 

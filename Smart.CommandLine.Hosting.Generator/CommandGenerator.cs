@@ -837,24 +837,24 @@ public sealed class CommandGenerator : IIncrementalGenerator
             builder.NewLine();
         }
 
-        // Generate Operation
-        builder
-            .Indent()
-            .Append("context.Operation = (command, result, commandContext) =>")
-            .NewLine();
-        builder
-            .Indent()
-            .Append("{")
-            .NewLine();
-        builder.IndentLevel++;
-
+        // Generate Binder
         if (sortedOptions.Count > 0)
         {
             builder
                 .Indent()
+                .Append("context.Binder = (command, result) =>")
+                .NewLine();
+            builder
+                .Indent()
+                .Append("{")
+                .NewLine();
+            builder.IndentLevel++;
+
+            builder
+                .Indent()
                 .Append("var target = (")
                 .Append(command.TypeFullName)
-                .Append(")commandContext.Command;")
+                .Append(")command;")
                 .NewLine();
 
             builder.NewLine();
@@ -887,19 +887,19 @@ public sealed class CommandGenerator : IIncrementalGenerator
 
         if (sortedOptions.Count > 0)
         {
+            builder.IndentLevel--;
+            builder
+                .Indent()
+                .Append("};")
+                .NewLine();
+
             builder.NewLine();
         }
 
-        // Execute command
+        // Generate Operation
         builder
             .Indent()
-            .Append("return command.ExecuteAsync(commandContext);")
-            .NewLine();
-
-        builder.IndentLevel--;
-        builder
-            .Indent()
-            .Append("};")
+            .Append("context.Operation = static (command, _, commandContext) => command.ExecuteAsync(commandContext);")
             .NewLine();
 
         builder.IndentLevel--;

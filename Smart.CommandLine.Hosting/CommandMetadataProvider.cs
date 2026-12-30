@@ -175,10 +175,9 @@ public static class CommandMetadataProvider
                 propertyArguments.Add((property, option, hasDefaultValue, getValue));
             }
 
-            // Build operation
-            context.Operation = (command, parseResult, commandContext) =>
+            // Set property values
+            context.Binder = (command, parseResult) =>
             {
-                // Set property values
                 foreach (var (property, option, hasDefaultValue, getValue) in propertyArguments)
                 {
                     var result = parseResult.GetResult(option);
@@ -190,10 +189,10 @@ public static class CommandMetadataProvider
                     var value = getValue.Invoke(parseResult, [option]);
                     property.SetValue(command, value);
                 }
-
-                // Execute command
-                return command.ExecuteAsync(commandContext);
             };
+
+            // Execute command
+            context.Operation = static (command, _, commandContext) => command.ExecuteAsync(commandContext);
         };
     }
 

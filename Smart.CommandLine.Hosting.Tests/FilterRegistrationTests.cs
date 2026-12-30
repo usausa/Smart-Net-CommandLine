@@ -19,7 +19,7 @@ public sealed class FilterRegistrationTests
         await using var host = builder.Build();
 
         // Act
-        var exitCode = await host.RunAsync();
+        var exitCode = await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(0, exitCode);
@@ -40,7 +40,7 @@ public sealed class FilterRegistrationTests
         await using var host = CreateBuilder(recorder, args.Split(' ')).Build();
 
         // Act
-        var exitCode = await host.RunAsync();
+        var exitCode = await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(0, exitCode);
@@ -84,7 +84,7 @@ public sealed class FilterRegistrationTests
         await using var host = builder.Build();
 
         // Act
-        await host.RunAsync();
+        await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         var descriptor = Assert.Single(builder.Services, static x => x.ServiceType == typeof(SubProbeFilter));

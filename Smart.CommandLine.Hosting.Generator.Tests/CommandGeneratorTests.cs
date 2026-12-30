@@ -166,7 +166,7 @@ public class CommandGeneratorTests
         // Assert
         Assert.NotNull(result.GeneratedSource);
         Assert.Contains("AddActionBuilder<global::TestApp.FooCommand>(static context =>", result.GeneratedSource, StringComparison.Ordinal);
-        Assert.Contains("return command.ExecuteAsync(commandContext);", result.GeneratedSource, StringComparison.Ordinal);
+        Assert.Contains("context.Operation = static (command, _, commandContext) => command.ExecuteAsync(commandContext);", result.GeneratedSource, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -225,7 +225,8 @@ public class CommandGeneratorTests
         Assert.Contains(""".Description = "Text";""", result.GeneratedSource, StringComparison.Ordinal);
         Assert.Contains(".Required = true;", result.GeneratedSource, StringComparison.Ordinal);
         // Target assignment
-        Assert.Contains("var target = (global::TestApp.FooCommand)commandContext.Command;", result.GeneratedSource, StringComparison.Ordinal);
+        Assert.Contains("context.Binder = (command, result) =>", result.GeneratedSource, StringComparison.Ordinal);
+        Assert.Contains("var target = (global::TestApp.FooCommand)command;", result.GeneratedSource, StringComparison.Ordinal);
         Assert.Contains("target.Text = result.GetValue(option0)!;", result.GeneratedSource, StringComparison.Ordinal);
         Assert.Contains("context.AddOption(option0);", result.GeneratedSource, StringComparison.Ordinal);
         Assert.Empty(result.GeneratorDiagnostics);

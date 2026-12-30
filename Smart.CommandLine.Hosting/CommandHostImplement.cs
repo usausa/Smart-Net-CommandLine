@@ -29,9 +29,14 @@ internal sealed class CommandHostImplement : ICommandHost
         this.environment = environment;
     }
 
-    public async ValueTask<int> RunAsync()
+    public async ValueTask<int> RunAsync(CancellationToken cancellationToken = default)
     {
-        return await rootCommand.Parse(args).InvokeAsync().ConfigureAwait(false);
+        return await rootCommand.Parse(args).InvokeAsync(cancellationToken: cancellationToken).ConfigureAwait(false);
+    }
+
+    public async ValueTask<int> RunAsync(InvocationConfiguration invocationConfiguration, CancellationToken cancellationToken = default)
+    {
+        return await rootCommand.Parse(args).InvokeAsync(invocationConfiguration, cancellationToken).ConfigureAwait(false);
     }
 
     public async ValueTask DisposeAsync()

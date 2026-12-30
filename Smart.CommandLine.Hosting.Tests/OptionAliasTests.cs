@@ -45,7 +45,7 @@ public sealed class OptionAliasTests
         await using var host = builder.Build();
 
         // Act
-        var exitCode = await host.RunAsync();
+        var exitCode = await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(0, exitCode);
@@ -91,7 +91,7 @@ public sealed class OptionAliasTests
         await using var host = builder.Build();
 
         // Act
-        var exitCode = await host.RunAsync();
+        var exitCode = await host.RunAsync(TestContext.Current.CancellationToken);
 
         // Assert
         Assert.Equal(0, exitCode);
