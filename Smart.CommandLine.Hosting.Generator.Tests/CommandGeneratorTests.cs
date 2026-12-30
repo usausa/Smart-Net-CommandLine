@@ -886,7 +886,7 @@ public class CommandGeneratorTests
 
         // Assert
         Assert.NotNull(result.GeneratedSource);
-        var diagnostic = Assert.Single(result.GeneratorDiagnostics, static x => x.Id == "SCL0004");
+        var diagnostic = Assert.Single(result.GeneratorDiagnostics, static x => x.Id == "SCL0005");
         Assert.Equal(DiagnosticSeverity.Warning, diagnostic.Severity);
     }
 

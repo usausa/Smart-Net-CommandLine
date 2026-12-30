@@ -131,7 +131,7 @@ public class FilterReferenceTests
     [Theory]
     [InlineData(NestedFilterCommand)]
     [InlineData(FileLocalFilterCommand)]
-    public void Scl0006FilterThatCannotBeReferredToEmitsDiagnostic(string command)
+    public void Scl0002FilterThatCannotBeReferredToEmitsDiagnostic(string command)
     {
         // Arrange
         var source = Header + command + AddDirectly;
@@ -142,7 +142,7 @@ public class FilterReferenceTests
 
         // Assert
         var diagnostic = Assert.Single(enabled.GeneratorDiagnostics);
-        Assert.Equal("SCL0006", diagnostic.Id);
+        Assert.Equal("SCL0002", diagnostic.Id);
         Assert.Equal("Filter<FooFilter>", source.Substring(diagnostic.Location.SourceSpan.Start, diagnostic.Location.SourceSpan.Length));
         Assert.Empty(enabled.CompilationErrors);
         Assert.Contains("AddActionBuilder<global::TestApp.FooCommand>(", enabled.GeneratedSource, StringComparison.Ordinal);
@@ -175,13 +175,13 @@ public class FilterReferenceTests
     [InlineData(LibrarySource, true)]
     [InlineData(NestedLibrarySource, false)]
     [InlineData(NestedLibrarySource, true)]
-    public void Scl0006InternalFilterOfLibraryEmitsDiagnostic(string librarySource, bool isProjectReference)
+    public void Scl0002InternalFilterOfLibraryEmitsDiagnostic(string librarySource, bool isProjectReference)
     {
         // Act
         var result = GeneratorTestHelper.RunGeneratorWithLibrary(Header + LibraryFilterCommand + AddDirectly, librarySource, isProjectReference);
 
         // Assert
-        Assert.Equal(["SCL0006"], result.GeneratorDiagnostics.Select(static x => x.Id));
+        Assert.Equal(["SCL0002"], result.GeneratorDiagnostics.Select(static x => x.Id));
         Assert.Empty(result.CompilationErrors);
     }
 

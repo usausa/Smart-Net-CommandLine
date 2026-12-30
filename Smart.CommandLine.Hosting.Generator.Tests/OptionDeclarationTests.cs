@@ -236,7 +236,7 @@ public class OptionDeclarationTests
     [InlineData("public string Name { get; init; } = string.Empty;")]
     [InlineData("public string Name { get; private set; } = string.Empty;")]
     [InlineData("public string Name => string.Empty;")]
-    public void Scl0002OptionThatCannotBeWrittenEmitsDiagnostic(string property)
+    public void Scl0003OptionThatCannotBeWrittenEmitsDiagnostic(string property)
     {
         // Arrange
         var source = $$"""
@@ -261,13 +261,13 @@ public class OptionDeclarationTests
         var disabled = GeneratorTestHelper.RunGenerator(source, new Dictionary<string, string> { ["build_property.EnableSmartCommandLineHostingGenerator"] = "false" });
 
         // Assert
-        Assert.Contains(enabled.GeneratorDiagnostics, static x => x.Id == "SCL0002");
+        Assert.Contains(enabled.GeneratorDiagnostics, static x => x.Id == "SCL0003");
         Assert.Empty(disabled.Problems);
         Assert.DoesNotContain("\"--name\"", enabled.GeneratedSource, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void Scl0003DefaultValueThatDoesNotConvertEmitsDiagnostic()
+    public void Scl0004DefaultValueThatDoesNotConvertEmitsDiagnostic()
     {
         // Arrange
         const string source =
@@ -291,11 +291,11 @@ public class OptionDeclarationTests
         var problems = GeneratorTestHelper.GetProblemIds(source);
 
         // Assert
-        Assert.Equal(["SCL0003"], problems);
+        Assert.Equal(["SCL0004"], problems);
     }
 
     [Fact]
-    public void Scl0003DefaultValueOfTypeThatCannotBeReferredToEmitsDiagnostic()
+    public void Scl0004DefaultValueOfTypeThatCannotBeReferredToEmitsDiagnostic()
     {
         // Arrange
         const string source =
@@ -324,11 +324,11 @@ public class OptionDeclarationTests
         var problems = GeneratorTestHelper.GetProblemIds(source);
 
         // Assert
-        Assert.Equal(["SCL0003"], problems);
+        Assert.Equal(["SCL0004"], problems);
     }
 
     [Fact]
-    public void Scl0005DuplicateNameAndAliasEmitsDiagnosticsOnLaterOption()
+    public void Scl0006DuplicateNameAndAliasEmitsDiagnosticsOnLaterOption()
     {
         // Arrange
         const string source =
@@ -356,7 +356,7 @@ public class OptionDeclarationTests
 
         // Assert
         var messages = result.GeneratorDiagnostics
-            .Where(static x => x.Id == "SCL0005")
+            .Where(static x => x.Id == "SCL0006")
             .Select(static x => x.GetMessage(CultureInfo.InvariantCulture))
             .ToList();
         Assert.Equal(2, messages.Count);
@@ -365,7 +365,7 @@ public class OptionDeclarationTests
     }
 
     [Fact]
-    public void Scl0005DuplicateAliasInBaseTypeEmitsDiagnosticOnDerivedProperty()
+    public void Scl0006DuplicateAliasInBaseTypeEmitsDiagnosticOnDerivedProperty()
     {
         // Arrange
         const string source =
@@ -397,13 +397,13 @@ public class OptionDeclarationTests
 
         // Assert
         var diagnostic = Assert.Single(result.GeneratorDiagnostics);
-        Assert.Equal("SCL0005", diagnostic.Id);
+        Assert.Equal("SCL0006", diagnostic.Id);
         Assert.EndsWith("property=[TestApp.FooCommand.Password], alias=[-p]", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
         Assert.Equal(line, diagnostic.Location.GetLineSpan().StartLinePosition.Line);
     }
 
     [Fact]
-    public void Scl0005DuplicateAliasInSharedBaseTypeEmitsDiagnosticOnce()
+    public void Scl0006DuplicateAliasInSharedBaseTypeEmitsDiagnosticOnce()
     {
         // Arrange
         const string source =
@@ -454,15 +454,15 @@ public class OptionDeclarationTests
 
         // Assert
         var diagnostic = Assert.Single(result.GeneratorDiagnostics);
-        Assert.Equal("SCL0005", diagnostic.Id);
+        Assert.Equal("SCL0006", diagnostic.Id);
         Assert.EndsWith("property=[TestApp.CommandBase.Password], alias=[-p]", diagnostic.GetMessage(CultureInfo.InvariantCulture), StringComparison.Ordinal);
     }
 
     [Theory]
     [InlineData("SCL0001", "[Command(\"foo\")] private sealed class FooCommand : CommandBase;")]
-    [InlineData("SCL0002", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<string>(\"--name\")] public string Name { get; init; } }")]
-    [InlineData("SCL0003", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<string>(\"--count\", DefaultValue = \"a\")] public int Count { get; set; } }")]
-    [InlineData("SCL0005", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<int>(\"--a\")] public int A { get; set; } [Option<int>(\"--a\")] public int B { get; set; } }")]
+    [InlineData("SCL0003", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<string>(\"--name\")] public string Name { get; init; } }")]
+    [InlineData("SCL0004", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<string>(\"--count\", DefaultValue = \"a\")] public int Count { get; set; } }")]
+    [InlineData("SCL0006", "[Command(\"foo\")] internal sealed class FooCommand : CommandBase { [Option<int>(\"--a\")] public int A { get; set; } [Option<int>(\"--a\")] public int B { get; set; } }")]
     public void DisabledGeneratorEmitsNoDiagnosticOfDeclaration(string id, string command)
     {
         // Arrange
